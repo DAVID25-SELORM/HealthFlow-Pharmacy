@@ -120,6 +120,8 @@ import {
   NHIS_LINE_COVERAGE,
 } from '../utils/nhisSplitSettlement'
 import { DEFAULT_FACILITY_NAME } from '../utils/facilityBranding'
+import { useNhisEarlyRefillClearance } from '../hooks/useNhisEarlyRefillClearance'
+import { NHIS_EARLY_REFILL_MESSAGES, canApproveNhisEarlyRefill } from '../utils/nhisEarlyRefillServing'
 import './Sales.css'
 
 const POS_DRUG_SEARCH_LIMIT = 30
@@ -245,7 +247,11 @@ const mergeById = (primary = [], secondary = []) => {
 
 const Sales = () => {
   const [searchParams, setSearchParams] = useSearchParams()
-  const { user, displayName, role, profile, organization } = useAuth()
+  const { user, displayName, role, assignedRoles, profile, organization } = useAuth()
+  const { requestEarlyRefillClearance, earlyRefillDialog } = useNhisEarlyRefillClearance({
+    canApprove: canApproveNhisEarlyRefill(role, assignedRoles),
+    needsApproverMessage: NHIS_EARLY_REFILL_MESSAGES.needsApproverAtTill,
+  })
   const { notify } = useNotification()
   const { canUseNhisTopups, nhisTopUpPolicy } = useTenant()
   // BRANCH-001: staff who belong to a branch see that branch's recent sales only.
@@ -1758,7 +1764,27 @@ const Sales = () => {
         throw new Error('NHIS active-medication verification is unavailable. Do not complete this NHIA sale until the check can be performed.')
       }
       if (result.alerts?.length) {
-        throw new Error('This patient has active coverage for a selected medicine. Review the NHIS claim before completing this sale.')
+        // NHIS-010: an early refill may already be allowed, or this person may be able to allow it now.
+        const medicineName = item.genericName || item.name || item.nhisCode || 'a selected medicine'
+        const earlyRefill = item.nhisCode
+          ? await requestEarlyRefillClearance({
+              alerts: result.alerts,
+              supply: {
+                memberNo: selectedNhiaMemberNumber,
+                hin: selectedPatientForSale?.nhis_hin || '',
+                medicineCode: item.nhisCode,
+                medicineDescription: medicineName,
+                dispensingDate: serviceDate,
+                quantity: item.quantity,
+                claimId: null,
+              },
+            })
+          : { cleared: false, message: '' }
+        if (!earlyRefill.cleared) {
+          throw new Error(earlyRefill.message
+            ? `This sale was not completed. ${medicineName}: ${earlyRefill.message}`
+            : 'This patient has active coverage for a selected medicine. Review the NHIS claim before completing this sale.')
+        }
       }
     }
   }
@@ -2821,6 +2847,8 @@ const Sales = () => {
     <div className={`sales-page ${mobileCartOpen ? 'mobile-cart-open' : ''}`}>
       {/* Hidden Receipt for Printing */}
       {lastSale && <Receipt mode="print" saleData={lastSale} pharmacyInfo={pharmacyInfo} />}
+
+      {earlyRefillDialog}
 
       {showSaleConfirmation && (
         <div className="sale-confirmation-overlay" role="dialog" aria-modal="true" aria-labelledby="sale-confirmation-title">
