@@ -101,6 +101,13 @@ export const config = {
     30,
     toNumber(process.env.INVENTORY_PULL_INTERVAL_SECONDS, 300)
   ),
+  autoBackup: {
+    enabled: !['0', 'false', 'no', 'off'].includes(
+      String(process.env.HEALTHFLOW_AUTO_BACKUP_ENABLED || 'true').trim().toLowerCase()
+    ),
+    intervalHours: Math.min(168, Math.max(1, toNumber(process.env.HEALTHFLOW_AUTO_BACKUP_INTERVAL_HOURS, 24))),
+    keep: Math.min(365, Math.max(3, toNumber(process.env.HEALTHFLOW_AUTO_BACKUP_KEEP, 14))),
+  },
   offlineSessionHours: Math.min(
     24 * 30,
     Math.max(8, toNumber(process.env.OFFLINE_SESSION_HOURS, 24 * 30))

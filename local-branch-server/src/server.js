@@ -60,6 +60,7 @@ import {
   repairMissingNhiaClaimIds,
   saveNhiaSettings,
   submitNhiaDirectPayload,
+  resumeNhiaClaimsStrandedByOutage,
   submitNhiaClaim,
   submitPendingNhiaClaims,
 } from './nhiaRepository.js'
@@ -100,10 +101,12 @@ import {
   repairFailedSync,
   reconnectAndReconcile,
   validateCloudBranchSession,
+  requeueOutboxStrandedByOutage,
   retrySyncIssue,
   syncPendingOutbox,
 } from './supabaseSync.js'
 import { startSyncWorker, stopSyncWorker, waitForSyncWorkerIdle } from './syncWorker.js'
+import { startBackupScheduler, stopBackupScheduler, waitForBackupIdle } from './backupScheduler.js'
 import { DATA_LOCKED_MESSAGE, evaluateDataOwner } from './dataOwner.js'
 import { getOfflineReadiness } from './offlineReadiness.js'
 import { registerSpaFallback } from './spaFallback.js'
@@ -1756,9 +1759,16 @@ server.listen(config.port, effectiveHost, () => {
   if (dataOwnership.locked) {
     console.error(`LOCKED: ${DATA_LOCKED_MESSAGE}`)
   } else {
+    // Work an earlier release gave up on only because the internet was down is sent again.
+    const resumed = { events: requeueOutboxStrandedByOutage(), claims: resumeNhiaClaimsStrandedByOutage() }
+    if (resumed.events || resumed.claims) {
+      console.log(`Queued again after an internet outage: ${resumed.events} sync event(s), ${resumed.claims} NHIA claim(s).`)
+    }
     startSyncWorker()
   }
   startUpdateScheduler()
+  // A locked computer is still backed up: the backup is a copy and changes nothing.
+  startBackupScheduler()
 })
 
 // ✅ SQLITE CORRUPTION FIX START
@@ -1773,10 +1783,11 @@ const shutdownGracefully = async (signal) => {
   console.log(`${signal} received. Shutting down HealthFlow local branch server...`)
   stopSyncWorker()
   stopUpdateScheduler()
+  stopBackupScheduler()
 
   try {
     await Promise.race([
-      waitForSyncWorkerIdle(),
+      Promise.all([waitForSyncWorkerIdle(), waitForBackupIdle()]),
       new Promise((resolve) => setTimeout(resolve, 15000)),
     ])
   } catch (error) {

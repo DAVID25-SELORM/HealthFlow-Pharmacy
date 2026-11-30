@@ -168,7 +168,7 @@ const listBackups = () => {
 
   return fs
     .readdirSync(backupDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile())
+    .filter((entry) => entry.isFile() && !entry.name.includes('.partial'))
     .map((entry) => {
       const backupPath = path.join(backupDir, entry.name)
       return {
