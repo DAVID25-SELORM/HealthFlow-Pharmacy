@@ -89,6 +89,7 @@ import {
   normalizeNhiaMemberNumber,
   validateNhiaMemberNumberFormat,
 } from '../utils/nhiaMemberNumber'
+import { TILL_REVIEW_CLAIM_STATE, toTillReviewSupplyState } from '../../local-branch-server/src/nhisTillReviewClaim.js'
 // ✅ NHIS PHARMACY LEVEL PATCH START
 import {
   assessMedicinePharmacyLevel,
@@ -1620,8 +1621,8 @@ const Sales = () => {
       return null
     }
 
-    const servedAt = saleDate || new Date().toISOString()
-    const serviceDate = getNhisCalendarDate(servedAt)
+    const soldAt = saleDate || new Date().toISOString()
+    const serviceDate = getNhisCalendarDate(soldAt)
     const { surname, otherNames } = splitPatientNameForNhis(selectedPatientForSale)
     const nhisPosAttendanceContext = {
       currentCode: nhiaCccNo,
@@ -1634,23 +1635,17 @@ const Sales = () => {
       .filter((item) => item.nhisCoveredAmount > 0)
       .map((item) => {
       const unitPrice = getNhisCoveredUnitPrice(item)
-      const totalAmount = Number((unitPrice * item.quantity).toFixed(2))
       return {
         nhisDrugId: null,
         drugCode: item.nhisCode || '',
         description: item.genericName || item.name,
         unit: item.unit || 'unit',
         unitPrice,
-        dispensedQty: item.quantity,
-        dispensaryDate: serviceDate,
-        prescribedQty: item.quantity,
-        servedQty: item.quantity,
-        servingStatus: 'fully_served',
-        servedAt,
+        // NHIS-010: the quantity sold is the quantity prescribed here; nothing is recorded as served yet.
+        ...toTillReviewSupplyState(item.quantity, serviceDate),
         dose: '',
         frequency: '',
         duration: '',
-        totalAmount,
         // ✅ NHIS PHARMACY LEVEL PATCH START
         medicineAccessLevel: item.medicineAccessLevel || null,
         requiredPharmacyLevel: item.requiredPharmacyLevel || null,
@@ -1682,14 +1677,14 @@ const Sales = () => {
         organizationType,
         branchId,
         createdBy: user?.id || null,
-        allowIncompleteReview: true,
-        status: 'returned_for_review',
-        servingStatus: 'fully_served',
+        ...TILL_REVIEW_CLAIM_STATE,
         notes: [
           saleNumber
             ? `Auto-created from POS NHIA sale ${saleNumber}.`
             : 'Auto-created from POS NHIA sale.',
           'Pending claims officer review before CLAIM-it submission.',
+          `The medicines were handed out at the till on ${serviceDate}, but this draft does not record that supply yet. Medication coverage checks will not see it until the claim is served.`,
+          'Add the dose, frequency and duration, then serve it online. The till sale already took this stock: a facility that also deducts stock when serving NHIS claims will deduct it again.',
           `Retail sale total: GHS ${retailTotal.toFixed(2)}`,
           `NHIS covered amount: GHS ${claimTotal.toFixed(2)}`,
           patientTopUpAmount > 0
@@ -2245,7 +2240,7 @@ const Sales = () => {
           const receiptData = buildReceiptData(saleResult.saleNumber)
           const nhisReviewClaimNumber = nhisReviewClaim?.claim_number || nhisReviewClaim?.claimNumber
           const claimMessage = nhisReviewClaimNumber
-            ? ` NHIS review claim ${nhisReviewClaimNumber} was created for claims officer review.`
+            ? ` NHIS claim ${nhisReviewClaimNumber} was saved as a draft. A claims officer must add the dose, frequency and duration, then serve it online.`
             : nhisReviewClaimError
               ? ` NHIS review claim was not created: ${nhisReviewClaimError.message || 'review it from NHIS when ready.'}`
               : saleResult.claimNumber
@@ -2271,9 +2266,10 @@ const Sales = () => {
           const syncMessage = isOnline
             ? ' Review records have been queued for sync.'
             : ' It will sync when internet returns.'
+          // A warning stays on screen until it is closed, so a missing claim is not read as success.
           notify(
             `Sale saved to the local branch server.${claimMessage}${syncMessage}`,
-            'success'
+            nhisReviewClaimError ? 'warning' : 'success'
           )
           setShowReceipt(true)
           return

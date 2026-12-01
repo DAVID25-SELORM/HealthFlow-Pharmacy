@@ -30,7 +30,8 @@ import {
   BRANCH_JSON_BODY_LIMIT,
   getBranchRequestErrorResponse,
 } from './requestLimits.js'
-import { authorizeLocalOperationalRoute } from './localAuthorization.js'
+import { authorizeLocalOperationalRoute, canProcessLocalSales } from './localAuthorization.js'
+import { toTillStaffNewClaim } from './nhisTillReviewClaim.js'
 import { createOfflineLoginRateLimiter } from './offlineLoginRateLimit.js'
 import { getPublicTlsStatus, inspectTlsRuntime, saveCloudSyncSettings, saveTlsSettings } from './tlsSettings.js'
 import {
@@ -981,13 +982,17 @@ app.post('/api/nhis/claims', requireBranchUserSession, (request, response, next)
     const canManageClaims =
       ['admin', 'super_admin', 'pharmacist', 'billing', 'claims_officer', 'records_officer'].includes(role) ||
       (role !== 'assistant' && request.branchUser?.canManageClaims === true)
-    if (!canManageClaims) {
+    // An NHIA sale at the till leaves a draft for the claims officer, so staff who sell may add one.
+    const tillDraft = !canManageClaims && canProcessLocalSales(request)
+      ? toTillStaffNewClaim(request.body, request.branchUser?.userId)
+      : null
+    if (!canManageClaims && !tillDraft) {
       response.status(403).json({ error: 'Only claims staff can create NHIS claims.' })
       return
     }
-    const claim = saveOfflineRecord('nhis_claims', priceOfflineNhisClaim(request.body || {}))
+    const claim = saveOfflineRecord('nhis_claims', priceOfflineNhisClaim(tillDraft || request.body || {}))
     recordLocalAuditEvent({
-      eventType: 'nhis_claim.sent_to_dispensary',
+      eventType: tillDraft ? 'nhis_claim.till_draft_saved' : 'nhis_claim.sent_to_dispensary',
       actorUserId: request.branchUser?.userId || null,
       targetId: claim.id,
       detail: JSON.stringify({
