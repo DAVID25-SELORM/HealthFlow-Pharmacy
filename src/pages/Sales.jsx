@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Search, Trash2, Plus, Minus, ShoppingCart, Printer, Download, X, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { Search, Trash2, Plus, Minus, ShoppingCart, Printer, Download, X, CheckCircle2, ArrowLeft, FileText } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { dispatchHealthflowDataChanged } from '../lib/appEvents'
 import {
@@ -90,6 +90,11 @@ import {
   validateNhiaMemberNumberFormat,
 } from '../utils/nhiaMemberNumber'
 import { TILL_REVIEW_CLAIM_STATE, toTillReviewSupplyState } from '../../local-branch-server/src/nhisTillReviewClaim.js'
+import { describeInstructions, toNhisDirections } from '../../local-branch-server/src/medicineInstructions.js'
+import MedicineInstructionsDialog from '../components/MedicineInstructions/MedicineInstructionsDialog'
+import MedicineSlipPreview from '../components/MedicineInstructions/MedicineSlipPreview'
+import { getFacilityName } from '../utils/facilityBranding'
+import { formatAppDateTime } from '../utils/date'
 // ✅ NHIS PHARMACY LEVEL PATCH START
 import {
   assessMedicinePharmacyLevel,
@@ -316,6 +321,9 @@ const Sales = () => {
   const [loadingRecentSales, setLoadingRecentSales] = useState(false)
   const [refundingSaleId, setRefundingSaleId] = useState(null)
   const [reprintingSaleId, setReprintingSaleId] = useState(null)
+  // SALES-001: the cart line whose instructions are being entered, and the slip being previewed.
+  const [instructionsItemId, setInstructionsItemId] = useState(null)
+  const [slipPreview, setSlipPreview] = useState(null)
   const [offlineSalesSummary, setOfflineSalesSummary] = useState({
     pending: 0,
     syncing: 0,
@@ -1053,6 +1061,24 @@ const Sales = () => {
     setCart((current) => current.filter((item) => item.id !== id))
   }
 
+  const setItemInstructions = (id, instructions) => {
+    setCart((current) => current.map((item) => (item.id === id ? { ...item, instructions } : item)))
+    setInstructionsItemId(null)
+  }
+
+  const openSaleSlip = (sale) => setSlipPreview({
+    slip: {
+      patientName: sale.patient?.full_name || sale.patient?.name || '',
+      date: formatAppDateTime(sale.saleDate, { hour12: true }),
+      saleNumber: sale.saleNumber || '',
+      servedBy: sale.soldBy || '',
+      lines: (sale.items || []).map((item) => ({
+        name: item.drug_name || item.name || item.drugName,
+        instructions: item.instructions,
+      })),
+    },
+  })
+
   const refreshDrugs = async () => {
     try {
       if (localBranchServerAvailable) {
@@ -1643,9 +1669,8 @@ const Sales = () => {
         unitPrice,
         // NHIS-010: the quantity sold is the quantity prescribed here; nothing is recorded as served yet.
         ...toTillReviewSupplyState(item.quantity, serviceDate),
-        dose: '',
-        frequency: '',
-        duration: '',
+        // SALES-001: what the seller entered for the patient. A part left out stays blank for the claims officer.
+        ...toNhisDirections(item.instructions),
         // ✅ NHIS PHARMACY LEVEL PATCH START
         medicineAccessLevel: item.medicineAccessLevel || null,
         requiredPharmacyLevel: item.requiredPharmacyLevel || null,
@@ -1684,7 +1709,10 @@ const Sales = () => {
             : 'Auto-created from POS NHIA sale.',
           'Pending claims officer review before CLAIM-it submission.',
           `The medicines were handed out at the till on ${serviceDate}, but this draft does not record that supply yet. Medication coverage checks will not see it until the claim is served.`,
-          'Add the dose, frequency and duration, then serve it online. The till sale already took this stock: a facility that also deducts stock when serving NHIS claims will deduct it again.',
+          medicines.every((medicine) => medicine.dose && medicine.frequency && medicine.duration)
+            ? 'The seller entered the dose, frequency and duration at the till. Check them against the prescription.'
+            : 'Add the missing dose, frequency or duration. Check any entered at the till against the prescription.',
+          'Then serve it online. The till sale already took this stock: a facility that also deducts stock when serving NHIS claims will deduct it again.',
           `Retail sale total: GHS ${retailTotal.toFixed(2)}`,
           `NHIS covered amount: GHS ${claimTotal.toFixed(2)}`,
           patientTopUpAmount > 0
@@ -2026,6 +2054,7 @@ const Sales = () => {
         medicineAccessLevel: item.medicineAccessLevel || null,
         requiredPharmacyLevel: item.requiredPharmacyLevel || null,
         // ✅ NHIS PHARMACY LEVEL PATCH END
+        instructions: item.instructions || null,
       }))
 
       const salePayload = {
@@ -2076,6 +2105,7 @@ const Sales = () => {
           quantity: item.quantity,
           unit_price: item.price,
           total_price: item.quantity * item.price,
+          instructions: item.instructions || null,
         })),
         totalAmount: subtotal,
         discount: recordedSaleDiscount,
@@ -2240,7 +2270,7 @@ const Sales = () => {
           const receiptData = buildReceiptData(saleResult.saleNumber)
           const nhisReviewClaimNumber = nhisReviewClaim?.claim_number || nhisReviewClaim?.claimNumber
           const claimMessage = nhisReviewClaimNumber
-            ? ` NHIS claim ${nhisReviewClaimNumber} was saved as a draft. A claims officer must add the dose, frequency and duration, then serve it online.`
+            ? ` NHIS claim ${nhisReviewClaimNumber} was saved as a draft. A claims officer must check the dose, frequency and duration, then serve it online.`
             : nhisReviewClaimError
               ? ` NHIS review claim was not created: ${nhisReviewClaimError.message || 'review it from NHIS when ready.'}`
               : saleResult.claimNumber
@@ -2860,6 +2890,24 @@ const Sales = () => {
         </div>
       )}
 
+      {cart.some((item) => item.id === instructionsItemId) && (
+        <MedicineInstructionsDialog
+          key={instructionsItemId}
+          item={cart.find((item) => item.id === instructionsItemId)}
+          onSave={(instructions) => setItemInstructions(instructionsItemId, instructions)}
+          onRemove={() => setItemInstructions(instructionsItemId, null)}
+          onCancel={() => setInstructionsItemId(null)}
+        />
+      )}
+
+      {slipPreview && (
+        <MedicineSlipPreview
+          slip={slipPreview.slip}
+          pharmacy={{ name: getFacilityName(pharmacyInfo), phone: pharmacyInfo?.phone || '' }}
+          onClose={() => setSlipPreview(null)}
+        />
+      )}
+
       {/* Receipt Modal */}
       {showReceipt && lastSale && (
         <div className="receipt-modal-overlay">
@@ -2881,6 +2929,10 @@ const Sales = () => {
               <button onClick={handleDownloadPDF} className="btn-pdf">
                 <Download size={18} />
                 Download PDF
+              </button>
+              <button type="button" onClick={() => openSaleSlip(lastSale)} className="btn-pdf">
+                <FileText size={18} />
+                Instructions slip
               </button>
               <button onClick={closeReceiptModal} className="btn-close-modal">
                 Close
@@ -3355,6 +3407,10 @@ const Sales = () => {
           <div className="cart-header">
             <h3>Selected Items</h3>
             <span className="item-count">{cartCount} items</span>
+            {/* To print a few ahead, for writing on by hand when the system cannot be used. */}
+            <button type="button" className="blank-slip-btn" aria-label="Blank slip" title="Blank medicine instruction slip" onClick={() => setSlipPreview({ slip: null })}>
+              <FileText size={15} aria-hidden="true" /> <span>Blank slip</span>
+            </button>
             <button
               type="button"
               className="mobile-cart-close"
@@ -3378,6 +3434,11 @@ const Sales = () => {
                   <div className="item-info">
                     <span className="item-name">{item.name}</span>
                     <span className="item-price">GHS {item.price.toFixed(2)}</span>
+                    <button type="button" className="item-instructions" onClick={() => setInstructionsItemId(item.id)}>
+                      {item.instructions
+                        ? `${describeInstructions(item.instructions) || item.instructions.note} (edit)`
+                        : '+ Add instructions'}
+                    </button>
                     {isNhiaClaimSale && (() => {
                       const line = nhisSettlement.lines.find((entry) => entry.id === item.id)
                       const covered = line?.coverage === NHIS_LINE_COVERAGE.FULLY_COVERED ||

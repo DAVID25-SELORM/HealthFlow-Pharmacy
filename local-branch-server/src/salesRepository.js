@@ -1,5 +1,6 @@
 import { createId, db, json, nowIso } from './db.js'
 import { config } from './config.js'
+import { normalizeInstructions } from './medicineInstructions.js'
 
 const VALID_PAYMENT_METHODS = new Set(['cash', 'momo', 'insurance', 'nhia', 'card'])
 
@@ -75,11 +76,13 @@ const insertSale = db.prepare(`
 const insertSaleItem = db.prepare(`
   INSERT INTO sale_items (
     id, sale_id, drug_id, drug_name, quantity, unit_price, total_price, created_at,
-    nhis_settlement, nhis_covered_amount, patient_top_up_amount, private_amount, policy_adjustment_amount
+    nhis_settlement, nhis_covered_amount, patient_top_up_amount, private_amount, policy_adjustment_amount,
+    instructions
   )
   VALUES (
     @id, @saleId, @drugId, @drugName, @quantity, @unitPrice, @totalPrice, @createdAt,
-    @nhisSettlement, @nhisCoveredAmount, @patientTopUpAmount, @privateAmount, @policyAdjustmentAmount
+    @nhisSettlement, @nhisCoveredAmount, @patientTopUpAmount, @privateAmount, @policyAdjustmentAmount,
+    @instructions
   )
 `)
 
@@ -341,7 +344,10 @@ export const createLocalSale = db.transaction((saleData) => {
     totalAmount = toMoney(totalAmount + totalPrice)
 
     const settlement = settlementByDrugId.get(String(drugId)) || {}
+    // Only the checked form is stored. These stay on this server; the cloud copy of the sale does not carry them.
+    const instructions = normalizeInstructions(item.instructions)
     return {
+      instructions: instructions ? JSON.stringify(instructions) : null,
       id: createId(),
       saleId,
       drugId,
@@ -539,6 +545,10 @@ export const getRecentLocalSales = (limit = 20) =>
   }))
 
 export const getLocalSale = (id) => normalizeSaleRow(selectSaleById.get(id))
+
+// For reprints: who served, by name.
+export const getLocalSellerName = (userId) =>
+  db.prepare('SELECT full_name FROM users WHERE id = ?').get(String(userId || ''))?.full_name || null
 
 export const markLocalSalePaidAndQueueSync = db.transaction(({ saleId, paymentReference = '' } = {}) => {
   const existing = normalizeSaleRow(selectSaleById.get(saleId))

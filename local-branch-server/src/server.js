@@ -86,6 +86,7 @@ import {
   closeLocalPosSession,
   createLocalSale,
   getLocalSale,
+  getLocalSellerName,
   getOpenLocalPosSession,
   getRecentLocalSales,
   openLocalPosSession,
@@ -1614,9 +1615,11 @@ app.get('/api/sales/:id', (request, response) => {
   }
 
   const patient = sale.patientId ? getOfflineRecord('patients', sale.patientId) : null
+  const sellerName = getLocalSellerName(sale.soldBy)
   response.json({
     data: {
       ...sale,
+      users: sellerName ? { full_name: sellerName } : null,
       patients: patient,
       sale_items: sale.items,
     },
