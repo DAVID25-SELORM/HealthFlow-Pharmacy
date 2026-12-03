@@ -41,7 +41,7 @@ const upsertDrug = db.prepare(`
     -- ✅ NHIS PHARMACY LEVEL PATCH START
     medicine_access_level, required_pharmacy_level,
     -- ✅ NHIS PHARMACY LEVEL PATCH END
-    branch_id, updated_at, sync_status
+    branch_id, supplier, category, description, reorder_level, status, updated_at, sync_status
   )
   VALUES (
     @id, @name, @brand_name, @generic_name, @batch_number, @barcode, @expiry_date, @quantity, @unit, @price, @cost_price,
@@ -49,7 +49,7 @@ const upsertDrug = db.prepare(`
     -- ✅ NHIS PHARMACY LEVEL PATCH START
     @medicine_access_level, @required_pharmacy_level,
     -- ✅ NHIS PHARMACY LEVEL PATCH END
-    @branch_id, @updated_at, 'synced'
+    @branch_id, @supplier, @category, @description, @reorder_level, @status, @updated_at, 'synced'
   )
   ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
@@ -75,6 +75,11 @@ const upsertDrug = db.prepare(`
     required_pharmacy_level = excluded.required_pharmacy_level,
     -- ✅ NHIS PHARMACY LEVEL PATCH END
     branch_id = excluded.branch_id,
+    supplier = COALESCE(excluded.supplier, drugs.supplier),
+    category = COALESCE(excluded.category, drugs.category),
+    description = COALESCE(excluded.description, drugs.description),
+    reorder_level = COALESCE(excluded.reorder_level, drugs.reorder_level),
+    status = COALESCE(excluded.status, drugs.status),
     updated_at = excluded.updated_at,
     sync_status = CASE
       WHEN drugs.sync_status = 'pending' THEN drugs.sync_status
@@ -275,12 +280,36 @@ const upsertDrugWithIndex = (drug) => {
     required_pharmacy_level: drug.required_pharmacy_level || null,
     // ✅ NHIS PHARMACY LEVEL PATCH END
     branch_id: drug.branch_id || null,
+    supplier: drug.supplier ?? null,
+    category: drug.category ?? null,
+    description: drug.description ?? null,
+    reorder_level: drug.reorder_level == null ? null : Number(drug.reorder_level),
+    status: drug.status ?? null,
     updated_at: drug.updated_at || nowIso(),
   })
   indexDrug(drug)
 }
 
-export const importInventorySnapshot = (drugs = []) => {
+// Only for a complete full snapshot: drops stock the cloud no longer sends (deleted, deactivated or moved).
+// A row with a change still waiting to reach the cloud is never touched.
+const removeDrugsMissingFromSnapshot = (rows) => {
+  db.exec('CREATE TEMP TABLE IF NOT EXISTS snapshot_drug_ids (id TEXT PRIMARY KEY)')
+  db.exec('DELETE FROM snapshot_drug_ids')
+  const remember = db.prepare('INSERT OR IGNORE INTO snapshot_drug_ids (id) VALUES (?)')
+  for (const drug of rows) remember.run(drug.id)
+  const missing = db.prepare(
+    "SELECT id FROM drugs WHERE sync_status = 'synced' AND id NOT IN (SELECT id FROM snapshot_drug_ids)"
+  ).all()
+  for (const { id } of missing) {
+    deleteDrugSearchTokens.run(id)
+    deleteDrugBarcodes.run(id)
+    deleteDrugById.run(id)
+  }
+  db.exec('DELETE FROM snapshot_drug_ids')
+  return missing.length
+}
+
+export const importInventorySnapshot = (drugs = [], { replaceMissing = false } = {}) => {
   const timestamp = nowIso()
   const rows = Array.isArray(drugs) ? drugs : []
 
@@ -290,7 +319,10 @@ export const importInventorySnapshot = (drugs = []) => {
     console.log(`SQLite backup created before inventory import: ${backupPath}`)
   }
 
+  let removed = 0
   const importSnapshot = db.transaction(() => {
+    // An empty answer is never treated as "the pharmacy has no stock".
+    if (replaceMissing && rows.length > 0) removed = removeDrugsMissingFromSnapshot(rows)
     for (const drug of rows) {
       upsertDrugWithIndex(drug)
     }
@@ -302,7 +334,7 @@ export const importInventorySnapshot = (drugs = []) => {
   })
 
   const cachedCount = importSnapshot()
-  return { imported: rows.length, cachedCount, importedAt: timestamp }
+  return { imported: rows.length, removed, cachedCount, importedAt: timestamp }
   // ✅ SQLITE CORRUPTION FIX END
 }
 

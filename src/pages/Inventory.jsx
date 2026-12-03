@@ -1265,7 +1265,7 @@ const Inventory = () => {
                     <td className="drug-name" data-label="Medicine">
                       {drug.name}
                       {sourceLabel && <div className="drug-subtext">{sourceLabel}</div>}
-                      {drug.sale_on_return && <div className="drug-subtext">Sale on return</div>}
+                      {Boolean(drug.sale_on_return) && <div className="drug-subtext">Sale on return</div>}
                     </td>
                     <td data-label="Batch">{batchNumber}</td>
                     <td data-label="Supplier">{drug.supplier || '-'}</td>

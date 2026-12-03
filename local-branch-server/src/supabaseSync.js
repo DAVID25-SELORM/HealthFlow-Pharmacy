@@ -664,27 +664,68 @@ export const retrySyncIssue = ({ id, actorUserId }) => {
   return { id, status: 'pending', retriedAt: timestamp }
 }
 
-export const pullInventorySnapshot = async ({ forceFull = false } = {}) => {
-  const supabase = createSupabaseClient()
-  const inventoryStatus = getInventoryImportStatus()
-  const { data, error } = await withSupabaseNetworkContext(() =>
-    supabase.rpc('branch_sync_get_inventory_snapshot', {
-      p_sync_token: config.branchSyncToken,
-      p_limit: 20000,
-      p_updated_since: forceFull ? null : inventoryStatus.lastInventoryImportAt || null,
-    })
-  )
+// The cloud function returns at most this many rows per call.
+const INVENTORY_PAGE_SIZE = 20000
+// Pages overlap so a row added or removed in the cloud during the download cannot make another row slip between pages.
+const INVENTORY_PAGE_OVERLAP = 200
+const INVENTORY_MAX_PAGES = 50
 
-  if (error) {
-    throw error
+// A database without the paging migration does not know p_offset.
+const isPagingUnsupported = (error) =>
+  error?.code === 'PGRST202' || /could not find the function/i.test(error?.message || '')
+
+const fetchInventoryPages = async ({ updatedSince, pageSize, overlap }) => {
+  const supabase = createSupabaseClient()
+  const drugs = new Map()
+  let first = null
+  let offset = 0
+
+  for (let page = 0; page < INVENTORY_MAX_PAGES; page += 1) {
+    const { data, error } = await withSupabaseNetworkContext(() =>
+      supabase.rpc('branch_sync_get_inventory_snapshot', {
+        p_sync_token: config.branchSyncToken,
+        p_limit: pageSize,
+        p_updated_since: updatedSince,
+        // Left out of the first call so a database without paging still answers it.
+        ...(offset > 0 ? { p_offset: offset } : {}),
+      })
+    )
+
+    if (error) {
+      if (offset > 0 && isPagingUnsupported(error)) break
+      throw error
+    }
+
+    first ||= data
+    const rows = data?.drugs || []
+    for (const drug of rows) drugs.set(drug.id, drug)
+    if (rows.length < pageSize) return { first, drugs: [...drugs.values()], complete: true }
+    offset += pageSize - overlap
   }
 
-  const result = importInventorySnapshot(data?.drugs || [])
+  return { first, drugs: [...drugs.values()], complete: false }
+}
+
+export const pullInventorySnapshot = async ({
+  forceFull = false,
+  pageSize = INVENTORY_PAGE_SIZE,
+  overlap = INVENTORY_PAGE_OVERLAP,
+} = {}) => {
+  const inventoryStatus = getInventoryImportStatus()
+  const updatedSince = forceFull ? null : inventoryStatus.lastInventoryImportAt || null
+  const { first, drugs, complete } = await fetchInventoryPages({ updatedSince, pageSize, overlap })
+
+  // Only a complete download of everything may remove local rows.
+  const result = importInventorySnapshot(drugs, { replaceMissing: complete && !updatedSince })
+  if (!complete) {
+    console.warn(`Inventory download is incomplete: only ${drugs.length} stock rows arrived. Nothing was removed.`)
+  }
   return {
     ...result,
-    branchId: data?.branch_id || null,
-    organizationId: data?.organization_id || null,
-    pulledAt: data?.pulled_at || null,
+    incomplete: !complete,
+    branchId: first?.branch_id || null,
+    organizationId: first?.organization_id || null,
+    pulledAt: first?.pulled_at || null,
   }
 }
 

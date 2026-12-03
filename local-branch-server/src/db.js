@@ -220,6 +220,12 @@ const ensureColumn = (table, column, definition) => {
 }
 
 ensureColumn('drugs', 'brand_name', 'TEXT')
+// OFFLINE-STOCK: the cloud snapshot sends these; without them offline shows no supplier and different low-stock results.
+ensureColumn('drugs', 'supplier', 'TEXT')
+ensureColumn('drugs', 'category', 'TEXT')
+ensureColumn('drugs', 'description', 'TEXT')
+ensureColumn('drugs', 'reorder_level', 'REAL')
+ensureColumn('drugs', 'status', 'TEXT')
 // SALES-001: how to take the medicine, as entered at the till (JSON).
 ensureColumn('sale_items', 'instructions', 'TEXT')
 ensureColumn('drugs', 'generic_name', 'TEXT')
