@@ -11,7 +11,13 @@ import {
   importSalesSnapshot,
   importUsersSnapshot,
 } from './cloudSnapshotRepository.js'
-import { FAILURE_CATEGORIES, MAX_TRANSIENT_ATTEMPTS, classifySyncFailure, nextRetryAt } from './syncFailure.js'
+import {
+  FAILURE_CATEGORIES,
+  MAX_TRANSIENT_ATTEMPTS,
+  NETWORK_UNAVAILABLE_SQL_PATTERNS,
+  classifySyncFailure,
+  nextRetryAt,
+} from './syncFailure.js'
 
 const pendingOutbox = db.prepare(`
   SELECT *
@@ -49,6 +55,28 @@ const markOutboxFailed = db.prepare(`
       manual_intervention_required = @manual, updated_at = @timestamp
   WHERE id = @id
 `)
+
+// A lost connection leaves the event queued exactly as it was: the attempt is given back and nothing is marked failed,
+// so a long outage never pushes queued work into manual intervention.
+const deferOutboxWhileOffline = db.prepare(`
+  UPDATE sync_outbox
+  SET status = CASE WHEN @previousStatus = 'failed' THEN 'failed' ELSE 'pending' END,
+      attempts = MAX(attempts - 1, 0),
+      last_error = @message, last_error_code = 'NETWORK_UNAVAILABLE', last_error_at = @timestamp,
+      next_retry_at = NULL, manual_intervention_required = 0, updated_at = @timestamp
+  WHERE id = @id
+`)
+
+// Events that an earlier release sent to manual intervention only because the internet was down for longer than
+// the retry window. Run once when the server starts. Returns how many were put back in the queue.
+export const requeueOutboxStrandedByOutage = () => db.prepare(`
+  UPDATE sync_outbox
+  SET status = 'pending', attempts = 0, failure_category = NULL, last_error_code = NULL,
+      next_retry_at = NULL, manual_intervention_required = 0, updated_at = ?
+  WHERE status = 'failed'
+    AND failure_category = 'MANUAL_INTERVENTION'
+    AND (${NETWORK_UNAVAILABLE_SQL_PATTERNS.map(() => 'last_error LIKE ?').join(' OR ')})
+`).run(nowIso(), ...NETWORK_UNAVAILABLE_SQL_PATTERNS).changes
 
 const markSaleSynced = db.prepare(`
   UPDATE sales
@@ -428,8 +456,15 @@ const runPendingOutboxSync = async ({ limit = 25 } = {}) => {
     Math.min(Math.max(Number(limit) || 25, 1), 1000)
   )
   const result = { synced: 0, failed: 0, total: rows.length, errors: [] }
+  // Records that could not connect in this round, and how many did so one after another.
+  const waiting = new Set()
+  let lostInARow = 0
+  let lost = 0
 
   for (const row of rows) {
+    const record = `${row.entity_type}:${row.entity_id}`
+    // A later change to a record must not overtake an earlier one that is still waiting.
+    if (waiting.has(record)) continue
     const timestamp = nowIso()
     markOutboxSyncing.run(timestamp, row.id)
 
@@ -455,9 +490,21 @@ const runPendingOutboxSync = async ({ limit = 25 } = {}) => {
       } else {
         throw new Error(`Unsupported sync event type: ${row.event_type}`)
       }
+      lostInARow = 0
     } catch (error) {
       const message = error.message || 'Sync failed.'
       const failure = classifySyncFailure(error)
+      if (failure.offline) {
+        // The connection was lost: give the attempt back. One record is not proof that the internet is down (its own
+        // request may be what drops), so the next record is still tried. Two in a row end the round.
+        deferOutboxWhileOffline.run({ previousStatus: row.status, message, timestamp: nowIso(), id: row.id })
+        waiting.add(record)
+        lost += 1
+        lostInARow += 1
+        if (lostInARow >= 2) break
+        continue
+      }
+      lostInARow = 0
       const attemptCount = Number(row.attempts || 0) + 1
       const attemptsExhausted = failure.category === FAILURE_CATEGORIES.TRANSIENT && attemptCount >= MAX_TRANSIENT_ATTEMPTS
       const category = attemptsExhausted ? FAILURE_CATEGORIES.MANUAL_INTERVENTION : failure.category
@@ -484,6 +531,12 @@ const runPendingOutboxSync = async ({ limit = 25 } = {}) => {
       result.failed += 1
       result.errors.push({ id: row.id, eventType: row.event_type, message, category })
     }
+  }
+
+  if (lost > 0) {
+    // Everything neither sent nor failed is still queued.
+    result.deferred = rows.length - result.synced - result.failed
+    if (lostInARow >= 2 || (result.synced === 0 && result.failed === 0)) result.offline = true
   }
 
   return result

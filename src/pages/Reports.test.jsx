@@ -300,7 +300,8 @@ describe('Reports', () => {
       const button = await screen.findByRole('button', { name: 'Load all 3 NHIS claims' })
       const generatedWith = mocks.getReportBundle.mock.calls[0][0]
       // editing the dates afterwards must not mix another period into these figures
-      fireEvent.change(screen.getByDisplayValue(generatedWith.startDate), { target: { value: '2020-01-01' } })
+      // the start date box comes first; on the 1st of a month the end date box shows the same day
+      fireEvent.change(screen.getAllByDisplayValue(generatedWith.startDate)[0], { target: { value: '2020-01-01' } })
       fireEvent.click(button)
       await waitFor(() => expect(screen.queryByText(/figures on this page are incomplete/)).not.toBeInTheDocument())
       expect(mocks.getReportNhisPage.mock.calls.map(([options]) => [options.offset, options.limit, options.startDate])).toEqual([
