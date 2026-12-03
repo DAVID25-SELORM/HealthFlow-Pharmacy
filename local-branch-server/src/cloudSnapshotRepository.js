@@ -65,6 +65,10 @@ const findExistingSale = db.prepare(`
   LIMIT 1
 `)
 const deleteSaleItems = db.prepare('DELETE FROM sale_items WHERE sale_id = ?')
+const selectSaleInstructions = db.prepare(
+  'SELECT drug_id, instructions FROM sale_items WHERE sale_id = ? AND instructions IS NOT NULL'
+)
+const restoreSaleInstructions = db.prepare('UPDATE sale_items SET instructions = ? WHERE id = ?')
 const insertSaleItem = db.prepare(`
   INSERT INTO sale_items (
     id, sale_id, drug_id, drug_name, quantity, unit_price, total_price, created_at
@@ -131,6 +135,9 @@ export const importSalesSnapshot = db.transaction((rows = []) => {
       createdAt: row.created_at || timestamp,
       syncedAt: timestamp,
     })
+    // The cloud copy has no medicine instructions, so the ones entered on this server are put back.
+    const instructions = new Map(selectSaleInstructions.all(localSaleId)
+      .map((item) => [item.drug_id, item.instructions]))
     deleteSaleItems.run(localSaleId)
     for (const item of row.sale_items || []) {
       if (!item?.id) continue
@@ -139,6 +146,7 @@ export const importSalesSnapshot = db.transaction((rows = []) => {
         Number(item.quantity || 0), Number(item.unit_price || 0),
         Number(item.total_price || 0), item.created_at || timestamp
       )
+      if (instructions.has(item.drug_id)) restoreSaleInstructions.run(instructions.get(item.drug_id), item.id)
     }
     imported += 1
   }

@@ -11,17 +11,17 @@ describe('NHIS sales POS contract', () => {
     expect(salesSource).toContain('if (!isNhisPatient(selectedPatientForSale))')
   })
 
-  it('uses the Ghana clinical calendar day and preserves actual serving metadata', () => {
+  it('uses the Ghana clinical calendar day as the dispensing day of what was sold', () => {
     expect(salesSource).toContain("timeZone: 'Africa/Accra'")
-    expect(salesSource).toContain('const serviceDate = getNhisCalendarDate(servedAt)')
-    expect(salesSource).toContain('dispensaryDate: serviceDate')
-    expect(salesSource).toContain('servedAt')
-    expect(salesSource).toContain("servingStatus: 'fully_served'")
+    expect(salesSource).toContain('const serviceDate = getNhisCalendarDate(soldAt)')
+    expect(salesSource).toContain('...toTillReviewSupplyState(item.quantity, serviceDate)')
   })
 
   it('keeps POS-created claims out of submission until a claims officer reviews them', () => {
-    expect(salesSource).toContain('allowIncompleteReview: true')
-    expect(salesSource).toContain("status: 'returned_for_review'")
+    // NHIS-010: an unserved draft. nhisTillReviewClaim.test.js saves one on the real offline server.
+    expect(salesSource).toContain('...TILL_REVIEW_CLAIM_STATE,')
+    expect(salesSource).not.toContain("status: 'returned_for_review'")
+    expect(salesSource).not.toContain("servingStatus: 'fully_served'")
     expect(salesSource).toContain('Pending claims officer review before CLAIM-it submission.')
     expect(nhisServiceSource).toContain("if (!allowIncompleteReview) {")
   })

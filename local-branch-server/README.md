@@ -109,6 +109,26 @@ its stored device credential from calling local APIs.
   database backups and is never sent anywhere. Deleting it signs everyone out and a new one is made.
 - `BRANCH_SERVER_TOKEN` is still used by the server's own scripts (health check and updater).
 
+## Long internet outages
+
+A lost connection does not count against a queued sale, claim or other record. The server stops the round, keeps
+everything queued and tries again on the next one, however long the outage lasts. NHIA claims are treated the same way.
+When it starts, it also puts back work that an earlier release gave up on only because the internet was down. A record
+the cloud **refuses** (wrong data, a conflict, no permission) is still left for a person to look at, and a cloud that
+answers with an error still counts as an attempt.
+
+## Automatic backups
+
+Once a day the server saves a checked copy of its database in `data\backups`, starting two minutes after it starts. It
+keeps the newest 14 automatic copies and never removes copies that a person, an import or an update made. If the disk
+has less room than twice the database plus 100 MB, it skips the backup and writes that in the log.
+
+- Change it in `.env`: `HEALTHFLOW_AUTO_BACKUP_ENABLED`, `HEALTHFLOW_AUTO_BACKUP_INTERVAL_HOURS` (1-168) and
+  `HEALTHFLOW_AUTO_BACKUP_KEEP` (3-365).
+- Each copy is as large as the database and holds the same patient records.
+- The copies are on the **same computer**. They help after a damaged database or a mistake, not after the computer is
+  lost, stolen or its disk fails. Keep a copy somewhere else as well.
+
 ## One computer, one pharmacy
 
 An offline computer holds one pharmacy's records. The server marks its database for the first pharmacy it is

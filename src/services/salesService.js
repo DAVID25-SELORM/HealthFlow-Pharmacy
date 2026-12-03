@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { addSaleInstructions, saveSaleInstructions } from './saleInstructionsService'
 import { assertNonNegativeNumber, toNumber } from '../utils/validation'
 import { tryLogAuditEvent } from './auditService'
 import { getUserBranchIdsByUserIds } from './branchService'
@@ -278,6 +279,13 @@ export const createSale = async (saleData) => {
 
     const txPayload = txData || {}
 
+    // SALES-001: how to take each medicine, as the seller entered it.
+    await saveSaleInstructions({
+      saleId: txPayload.sale_id,
+      organizationId: saleData.organizationId,
+      items: saleData.items,
+    })
+
     await tryLogAuditEvent({
       eventType: 'sale.completed',
       entityType: 'sales',
@@ -445,7 +453,7 @@ export const getSaleById = async (id) => {
     .single()
   
   if (error) throw error
-  return data
+  return await addSaleInstructions(data)
 }
 
 // Get daily sales summary

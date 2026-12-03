@@ -30,7 +30,8 @@ import {
   BRANCH_JSON_BODY_LIMIT,
   getBranchRequestErrorResponse,
 } from './requestLimits.js'
-import { authorizeLocalOperationalRoute } from './localAuthorization.js'
+import { authorizeLocalOperationalRoute, canProcessLocalSales } from './localAuthorization.js'
+import { toTillStaffNewClaim } from './nhisTillReviewClaim.js'
 import { createOfflineLoginRateLimiter } from './offlineLoginRateLimit.js'
 import { getPublicTlsStatus, inspectTlsRuntime, saveCloudSyncSettings, saveTlsSettings } from './tlsSettings.js'
 import {
@@ -59,6 +60,7 @@ import {
   repairMissingNhiaClaimIds,
   saveNhiaSettings,
   submitNhiaDirectPayload,
+  resumeNhiaClaimsStrandedByOutage,
   submitNhiaClaim,
   submitPendingNhiaClaims,
 } from './nhiaRepository.js'
@@ -85,6 +87,7 @@ import {
   closeLocalPosSession,
   createLocalSale,
   getLocalSale,
+  getLocalSellerName,
   getOpenLocalPosSession,
   getRecentLocalSales,
   openLocalPosSession,
@@ -98,10 +101,12 @@ import {
   repairFailedSync,
   reconnectAndReconcile,
   validateCloudBranchSession,
+  requeueOutboxStrandedByOutage,
   retrySyncIssue,
   syncPendingOutbox,
 } from './supabaseSync.js'
 import { startSyncWorker, stopSyncWorker, waitForSyncWorkerIdle } from './syncWorker.js'
+import { startBackupScheduler, stopBackupScheduler, waitForBackupIdle } from './backupScheduler.js'
 import { DATA_LOCKED_MESSAGE, evaluateDataOwner } from './dataOwner.js'
 import { getOfflineReadiness } from './offlineReadiness.js'
 import { registerSpaFallback } from './spaFallback.js'
@@ -981,13 +986,17 @@ app.post('/api/nhis/claims', requireBranchUserSession, (request, response, next)
     const canManageClaims =
       ['admin', 'super_admin', 'pharmacist', 'billing', 'claims_officer', 'records_officer'].includes(role) ||
       (role !== 'assistant' && request.branchUser?.canManageClaims === true)
-    if (!canManageClaims) {
+    // An NHIA sale at the till leaves a draft for the claims officer, so staff who sell may add one.
+    const tillDraft = !canManageClaims && canProcessLocalSales(request)
+      ? toTillStaffNewClaim(request.body, request.branchUser?.userId)
+      : null
+    if (!canManageClaims && !tillDraft) {
       response.status(403).json({ error: 'Only claims staff can create NHIS claims.' })
       return
     }
-    const claim = saveOfflineRecord('nhis_claims', priceOfflineNhisClaim(request.body || {}))
+    const claim = saveOfflineRecord('nhis_claims', priceOfflineNhisClaim(tillDraft || request.body || {}))
     recordLocalAuditEvent({
-      eventType: 'nhis_claim.sent_to_dispensary',
+      eventType: tillDraft ? 'nhis_claim.till_draft_saved' : 'nhis_claim.sent_to_dispensary',
       actorUserId: request.branchUser?.userId || null,
       targetId: claim.id,
       detail: JSON.stringify({
@@ -1609,9 +1618,11 @@ app.get('/api/sales/:id', (request, response) => {
   }
 
   const patient = sale.patientId ? getOfflineRecord('patients', sale.patientId) : null
+  const sellerName = getLocalSellerName(sale.soldBy)
   response.json({
     data: {
       ...sale,
+      users: sellerName ? { full_name: sellerName } : null,
       patients: patient,
       sale_items: sale.items,
     },
@@ -1748,9 +1759,16 @@ server.listen(config.port, effectiveHost, () => {
   if (dataOwnership.locked) {
     console.error(`LOCKED: ${DATA_LOCKED_MESSAGE}`)
   } else {
+    // Work an earlier release gave up on only because the internet was down is sent again.
+    const resumed = { events: requeueOutboxStrandedByOutage(), claims: resumeNhiaClaimsStrandedByOutage() }
+    if (resumed.events || resumed.claims) {
+      console.log(`Queued again after an internet outage: ${resumed.events} sync event(s), ${resumed.claims} NHIA claim(s).`)
+    }
     startSyncWorker()
   }
   startUpdateScheduler()
+  // A locked computer is still backed up: the backup is a copy and changes nothing.
+  startBackupScheduler()
 })
 
 // ✅ SQLITE CORRUPTION FIX START
@@ -1765,10 +1783,11 @@ const shutdownGracefully = async (signal) => {
   console.log(`${signal} received. Shutting down HealthFlow local branch server...`)
   stopSyncWorker()
   stopUpdateScheduler()
+  stopBackupScheduler()
 
   try {
     await Promise.race([
-      waitForSyncWorkerIdle(),
+      Promise.all([waitForSyncWorkerIdle(), waitForBackupIdle()]),
       new Promise((resolve) => setTimeout(resolve, 15000)),
     ])
   } catch (error) {
