@@ -157,6 +157,8 @@ import {
   shouldFinalizeNhisServingReview,
   splitMcaReadinessIssues,
 } from '../utils/nhisServingWorkflow'
+import { useNhisEarlyRefillClearance } from '../hooks/useNhisEarlyRefillClearance'
+import { canApproveNhisEarlyRefill } from '../utils/nhisEarlyRefillServing'
 import { getAllPatients, searchPatients } from '../services/patientService'
 import {
   NHIS_PRESCRIBER_TYPES,
@@ -1215,10 +1217,10 @@ const buildNhisActiveMedicationOverlapMessage = (alerts = []) => {
   ].join('\n\n')
 }
 
-const showNhisMedicationOverlapBlockAlert = (alerts = [], notifyFn = null) => {
+const showNhisMedicationOverlapBlockAlert = (alerts = [], notifyFn = null, nextStep = '') => {
   const message = buildNhisActiveMedicationOverlapMessage(alerts)
   if (!message) return
-  const fullMessage = `${message}\n\nThis medicine cannot be added or served while active coverage remains. Correct the previous record, wait until coverage ends, or contact a claims officer/admin for review.`
+  const fullMessage = `${message}\n\n${nextStep || 'This medicine cannot be added or served while active coverage remains. Correct the previous record, wait until coverage ends, or contact a claims officer/admin for review.'}`
   if (typeof notifyFn === 'function') {
     // This is a blocking duplicate/active-medication decision, not a transient
     // status update. Keep it visible until the user explicitly dismisses it.
@@ -1416,6 +1418,9 @@ const Nhis = () => {
     )
   )
   const canServeNhisMedicines = canWrite || isMedicineCounterAssistant
+  const { requestEarlyRefillClearance, earlyRefillDialog } = useNhisEarlyRefillClearance({
+    canApprove: canApproveNhisEarlyRefill(role, assignedRoles),
+  })
   // The edge function rejects catalogue provisioning while the user's active
   // role is Assistant, even if the account has additional claims permissions.
   // Match that server rule so loading the NHIS screen never creates a denied
@@ -4078,8 +4083,35 @@ const Nhis = () => {
         duration: nextMedicine.duration,
       })
       const overlapAlerts = overlapResult?.alerts || []
+      let earlyRefill = { cleared: false, outcome: '', message: '' }
       if (overlapAlerts.length) {
-        showNhisMedicationOverlapBlockAlert(overlapAlerts, notify)
+        // NHIS-010: an early refill may already be allowed, or this person may be able to allow it now.
+        const approvalDate = nextMedicine.dispensaryDate || claimForm.serviceDate || getNhisCalendarDate()
+        earlyRefill = await requestEarlyRefillClearance({
+          alerts: overlapAlerts,
+          supply: {
+            memberNo: claimForm.memberNo,
+            hin: claimForm.hin,
+            medicineCode: nextMedicine.drugCode,
+            medicineDescription: nextMedicine.description,
+            dispensingDate: approvalDate,
+            quantity: Math.max(Number(nextMedicine.prescribedQty || 0), Number(nextMedicine.servedQty || 0)),
+            dose: nextMedicine.dose,
+            frequency: nextMedicine.frequency,
+            duration: nextMedicine.duration,
+            claimId: editingClaim?.id || null,
+          },
+        })
+        if (earlyRefill.cleared) {
+          // The approval is for one day, so the line records that day.
+          nextMedicine.dispensaryDate = approvalDate
+        } else if (earlyRefill.outcome === 'cancelled') {
+          notify(`Medicine was not added. ${earlyRefill.message}`, 'warning')
+          return
+        }
+      }
+      if (overlapAlerts.length && !earlyRefill.cleared) {
+        showNhisMedicationOverlapBlockAlert(overlapAlerts, notify, earlyRefill.message)
         await tryLogAuditEvent({
           eventType: 'nhis_claim.active_medication_overlap_blocked',
           entityType: 'nhis_claims',
@@ -4670,6 +4702,49 @@ const Nhis = () => {
     if (value.trim()) setClaimError((current) => (current === NHIS_REDUCTION_REASON_PROMPT ? '' : current))
   }
 
+  // NHIS-010: serving directly serves every line, so ask about any early refill before anything is saved. If the
+  // check cannot run here, saving carries on and the serving rule in the database still decides.
+  const findUnclearedEarlyRefill = async (medicines) => {
+    for (const medicine of compactMedicines(medicines)) {
+      const medicineCode = medicine.drugCode || medicine.drug_code || ''
+      const quantity = Number(medicine.prescribedQty || medicine.dispensedQty || 0)
+      if (!medicineCode || quantity <= 0) continue
+      const supply = {
+        memberNo: claimForm.memberNo,
+        hin: claimForm.hin,
+        medicineCode,
+        medicineDescription: medicine.description,
+        dispensingDate: medicine.dispensaryDate || medicine.dispensary_date || getNhisCalendarDate(),
+        quantity,
+        dose: medicine.dose,
+        frequency: medicine.frequency,
+        duration: medicine.duration,
+        claimId: editingClaim?.id || null,
+      }
+      let alerts = []
+      try {
+        const result = await checkNhisActiveMedicationOverlap({
+          ...supply,
+          serviceDate: supply.dispensingDate,
+          currentClaimId: supply.claimId,
+          currentOrganizationId: organizationId || null,
+          genericName: medicine.genericName || medicine.generic_name || '',
+          strength: medicine.strength || '',
+          dosageForm: medicine.dosageForm || medicine.dosage_form || '',
+          requestedQuantity: quantity,
+        })
+        alerts = result?.alerts || []
+      } catch (error) {
+        console.warn('[NHIS] Early refill check before direct serving failed.', { code: error?.code || null })
+      }
+      if (!alerts.length) continue
+      const clearance = await requestEarlyRefillClearance({ alerts, supply })
+      if (clearance.cleared || clearance.outcome === 'unavailable') continue
+      return `${medicine.description || medicineCode}: ${clearance.message}`
+    }
+    return ''
+  }
+
   const handleSubmitClaim = async (e, intent = 'dispatch', reviewConfirmed = false, medicinesOverride = null) => {
     e.preventDefault()
     if (claimSubmittingRef.current) return
@@ -4790,6 +4865,14 @@ const Nhis = () => {
       setClaimSubmitting(true)
       setClaimSubmitIntent(intent)
       setClaimError('')
+      if (serveDirectly) {
+        const stopped = await findUnclearedEarlyRefill(effectiveClaimMedicines)
+        if (stopped) {
+          setClaimError(`Nothing was saved or served. ${stopped}`)
+          notify(`Nothing was saved or served. ${stopped}`, 'warning')
+          return
+        }
+      }
       const uploadedPrescription = prescriptionPdfFile
         ? await prescriptionUploadSession.current.upload(prescriptionPdfFile, {
             organizationId: organization?.id,
@@ -9061,6 +9144,8 @@ const Nhis = () => {
       {/* ══════════════════════════════════════════════════════════════
           NEW MEDICINE SUB-MODAL
       ══════════════════════════════════════════════════════════════ */}
+      {earlyRefillDialog}
+
       {actionConfirmation && (
         <div
           className="modal-overlay modal-overlay--top nhis-discard-overlay"

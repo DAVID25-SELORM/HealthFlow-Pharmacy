@@ -168,7 +168,7 @@ const listBackups = () => {
 
   return fs
     .readdirSync(backupDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile())
+    .filter((entry) => entry.isFile() && !entry.name.includes('.partial'))
     .map((entry) => {
       const backupPath = path.join(backupDir, entry.name)
       return {
@@ -220,6 +220,8 @@ const ensureColumn = (table, column, definition) => {
 }
 
 ensureColumn('drugs', 'brand_name', 'TEXT')
+// SALES-001: how to take the medicine, as entered at the till (JSON).
+ensureColumn('sale_items', 'instructions', 'TEXT')
 ensureColumn('drugs', 'generic_name', 'TEXT')
 ensureColumn('drugs', 'barcode', 'TEXT')
 ensureColumn('drugs', 'nhis_unit', 'TEXT')

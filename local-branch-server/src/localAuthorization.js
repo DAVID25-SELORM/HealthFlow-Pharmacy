@@ -36,6 +36,8 @@ const CAN = {
   admin: (request) => hasRole(request, ROLE_ACCESS.admin),
 }
 
+export const canProcessLocalSales = (request) => CAN.sales(request)
+
 const anyOf = (...checks) => (request) => checks.some((check) => check(request))
 
 const rejectRole = (response) =>

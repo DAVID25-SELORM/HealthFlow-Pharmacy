@@ -1,0 +1,120 @@
+/* Sits above the claim form and the till confirmation, and below the notices that report problems. */
+.early-refill-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.early-refill {
+  display: flex;
+  flex-direction: column;
+  width: min(32rem, 100%);
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  border-radius: 12px;
+  background: #fff;
+  color: #111827;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+}
+
+.early-refill__header,
+.early-refill__body,
+.early-refill__footer {
+  padding: 0.9rem 1.1rem;
+}
+
+.early-refill__header {
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.early-refill__header h2 {
+  margin: 0 0 0.3rem;
+  font-size: 1.15rem;
+}
+
+.early-refill__header p,
+.early-refill__body p {
+  margin: 0 0 0.5rem;
+}
+
+.early-refill__header p {
+  margin-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.early-refill__body {
+  overflow-y: auto;
+}
+
+.early-refill__supplies {
+  margin: 0 0 0.75rem;
+  padding-left: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.early-refill__other {
+  margin-bottom: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 2px solid #d97706;
+  border-radius: 8px;
+  background: #fffbeb;
+}
+
+.early-refill__other label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.early-refill__other input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.15rem;
+}
+
+.early-refill__field {
+  display: block;
+  margin-bottom: 0.65rem;
+}
+
+.early-refill__field > span {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+.early-refill__field .form-input {
+  width: 100%;
+}
+
+.early-refill__body .early-refill__small {
+  margin: 0;
+  color: #4b5563;
+  font-size: 0.88rem;
+}
+
+.early-refill__footer .early-refill__problem {
+  flex-basis: 100%;
+  margin: 0;
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.early-refill__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  border-top: 1px solid #e5e7eb;
+}
+
+.early-refill__footer .btn.btn-secondary {
+  border-color: #6b7280;
+  color: #111827;
+}

@@ -5,6 +5,7 @@ import { createId, db, json, nowIso, parseJson } from './db.js'
 import { config } from './config.js'
 import { getNhiaMemberLookupFailureMessage } from './nhiaFeedback.js'
 import { getOfflineRecord } from './offlineRecordsRepository.js'
+import { NETWORK_UNAVAILABLE_SQL_PATTERNS, isNetworkUnavailableError } from './syncFailure.js'
 import { compactGhanaCardValue, getGhanaCardPrefix, isGhanaCardNumber } from './nhiaMemberNumber.js'
 
 const CLAIM_STATUSES = new Set([
@@ -800,6 +801,15 @@ const pendingClaims = db.prepare(`
   ORDER BY created_at ASC
   LIMIT ?
 `)
+
+// Claims that used up their attempts only because the internet was down. Run once when the server starts, so they
+// are sent again on their own. Returns how many were put back.
+export const resumeNhiaClaimsStrandedByOutage = () => db.prepare(`
+  UPDATE nhia_claims
+  SET retry_count = 0, next_retry_at = NULL
+  WHERE status = 'failed'
+    AND (${NETWORK_UNAVAILABLE_SQL_PATTERNS.map(() => 'last_error LIKE ?').join(' OR ')})
+`).run(...NETWORK_UNAVAILABLE_SQL_PATTERNS).changes
 
 const normalizeDiagnosisDetails = (value) => {
   const raw = typeof value === 'string' ? parseJson(value, []) : value
@@ -3172,11 +3182,14 @@ export const submitNhiaClaim = async (id) => {
     return getNhiaClaim(id)
   } catch (error) {
     const message = error.message || 'NHIA claim submission failed.'
+    // A lost connection is not a failed claim: the attempt is not counted, so the claim is sent again by itself
+    // when the internet is back.
+    const offline = isNetworkUnavailableError(error)
     updateClaimAfterAttempt({
       id,
       status: 'failed',
       error: message,
-      retryCount: attempt,
+      retryCount: offline ? Number(claim.retryCount || 0) : attempt,
     })
     logSubmission({
       claimId: id,
@@ -3206,6 +3219,11 @@ export const submitPendingNhiaClaims = async ({ limit = 10 } = {}) => {
     } catch (error) {
       result.failed += 1
       result.errors.push({ id: row.id, claimNumber: row.claim_number, message: error.message })
+      if (isNetworkUnavailableError(error)) {
+        // No internet: the other claims in this batch would fail the same way.
+        result.offline = true
+        break
+      }
     }
   }
 

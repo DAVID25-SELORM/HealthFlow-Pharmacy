@@ -34,6 +34,8 @@ const mergeLines = (base, extra) => {
     const available = Number(merged[index].available ?? line.available)
     const sum = Number(merged[index].quantity || 0) + Number(line.quantity || 0)
     merged[index] = { ...merged[index], quantity: Number.isFinite(available) && available > 0 ? Math.min(sum, available) : sum }
+    // Directions entered on either line stay with the medicine.
+    if (!merged[index].instructions && line.instructions) merged[index].instructions = line.instructions
   }
   return merged
 }
