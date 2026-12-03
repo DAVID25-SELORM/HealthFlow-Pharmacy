@@ -6,10 +6,10 @@ import { isGhanaCardNumber } from '../_shared/ghanaCardNumber.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import {
-  buildDefaultMedicationRowsForOrganization,
   DEFAULT_MEDICATION_BATCH_PREFIX,
   isDefaultMedicationBatchNumber,
 } from '../_shared/defaultMedicationCatalog.ts'
+import { syncDefaultMedicationCatalog } from '../_shared/defaultCatalogSync.ts'
 import {
   getExistingDrugSaveAction,
   hasCatalogChanges,
@@ -25,7 +25,6 @@ import { fetchCappedRows, mapCccRequestToLog, mapExportAlertToHistory } from '..
 
 const USERS_PER_PAGE = 200
 const MAX_USER_PAGES = 10
-const CATALOG_SYNC_BATCH_SIZE = 200
 const DRUGS_PER_PAGE = 1000
 const NHIS_CATALOG_PAGE_SIZE = 1000
 const CLAIM_SELECT_FIELDS = `
@@ -1435,97 +1434,6 @@ const getDrugCount = async (
   }
 
   return count || 0
-}
-
-const syncDefaultMedicationCatalog = async (
-  adminClient: ReturnType<typeof createAdminClient>,
-  organizationId: string,
-  branchId: string | null = null
-) => {
-  const { data: existingCatalogRows, error } = await adminClient
-    .from('drugs')
-    .select('id, organization_id, branch_id, batch_number, status')
-    .ilike('batch_number', `${DEFAULT_MEDICATION_BATCH_PREFIX}%`)
-
-  if (error) {
-    throw error
-  }
-
-  const currentOrganizationCatalogRows = (existingCatalogRows || []).filter(
-    (row) =>
-      normalizeText(row.organization_id) === organizationId &&
-      (!branchId || normalizeText(row.branch_id) === branchId)
-  )
-
-  const existingBatchNumbers = new Set(
-    currentOrganizationCatalogRows
-      .map((row) => normalizeText(row.batch_number).toUpperCase())
-      .filter(Boolean)
-  )
-
-  const claimableCatalogIds = branchId ? [] : (existingCatalogRows || [])
-    .filter((row) => {
-      const batchNumber = normalizeText(row.batch_number).toUpperCase()
-      return !normalizeText(row.organization_id) && batchNumber && !existingBatchNumbers.has(batchNumber)
-    })
-    .map((row) => row.id)
-
-  if (claimableCatalogIds.length > 0) {
-    const { error: claimError } = await adminClient
-      .from('drugs')
-      .update({
-        organization_id: organizationId,
-        status: 'active',
-        updated_at: new Date().toISOString(),
-      })
-      .in('id', claimableCatalogIds)
-
-    if (claimError) {
-      throw claimError
-    }
-  }
-
-  const inactiveCatalogIds = currentOrganizationCatalogRows
-    .filter((row) => normalizeText(row.status).toLowerCase() !== 'active')
-    .map((row) => row.id)
-
-  if (inactiveCatalogIds.length > 0) {
-    const { error: reactivateError } = await adminClient
-      .from('drugs')
-      .update({
-        status: 'active',
-        updated_at: new Date().toISOString(),
-      })
-      .in('id', inactiveCatalogIds)
-
-    if (reactivateError) {
-      throw reactivateError
-    }
-  }
-
-  const missingRows = buildDefaultMedicationRowsForOrganization(organizationId, existingBatchNumbers)
-    .map((row) => ({
-      ...row,
-      branch_id: branchId || null,
-    }))
-
-  for (let index = 0; index < missingRows.length; index += CATALOG_SYNC_BATCH_SIZE) {
-    const batch = missingRows.slice(index, index + CATALOG_SYNC_BATCH_SIZE)
-    const { error: insertError } = await adminClient.from('drugs').upsert(batch, {
-      onConflict: 'organization_id,branch_id,name,batch_number',
-      ignoreDuplicates: true,
-    })
-
-    if (insertError) {
-      throw insertError
-    }
-  }
-
-  return {
-    inserted: missingRows.length,
-    reactivated: inactiveCatalogIds.length,
-    claimed: claimableCatalogIds.length,
-  }
 }
 
 const getBranchIdForInventoryRequest = async (

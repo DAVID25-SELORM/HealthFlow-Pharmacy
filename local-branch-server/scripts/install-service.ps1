@@ -221,6 +221,15 @@ function Initialize-BootstrapConfiguration {
       Set-EnvValue -Name $name -Value ''
     }
   }
+  # An old install can keep the public CLAIM-it bridge switched on without what it now needs, and the server then
+  # refuses to start. Switch it off; it never turns the bridge on.
+  if ((Get-EnvValue -Name 'CLAIM_BRIDGE_ENABLED') -match '^(1|true|yes|on)$') {
+    $bridgeToken = Get-EnvValue -Name 'CLAIM_BRIDGE_TOKEN'
+    if ($bridgeToken.Length -lt 32 -or $bridgeToken -match 'change[-_ ]?(me|this)|placeholder' -or -not (Get-EnvValue -Name 'CLAIMIT_UPSTREAM_BASE_URL')) {
+      Set-EnvValue -Name 'CLAIM_BRIDGE_ENABLED' -Value 'false'
+      Write-Warning 'The CLAIM-it bridge was switched on without a strong key or address, so it has been switched off.'
+    }
+  }
 }
 
 # The public key that updates must be signed with belongs to the product, not to one PC, and an existing .env is

@@ -21,6 +21,13 @@ describe('Windows production installer scripts', () => {
     expect(installer).toContain('New-NetFirewallRule')
   })
 
+  it('switches off a leftover CLAIM-it bridge that would stop the server from starting', () => {
+    const installer = readScript('install-service.ps1')
+
+    expect(installer).toContain("Set-EnvValue -Name 'CLAIM_BRIDGE_ENABLED' -Value 'false'")
+    expect(installer).not.toContain("Set-EnvValue -Name 'CLAIM_BRIDGE_ENABLED' -Value 'true'")
+  })
+
   it('does not pass an empty -LanIp to the TLS provisioner', () => {
     // Windows PowerShell 5.1 drops an empty string argument, which left "-LanIp" with no value and
     // stopped the first install with "Missing an argument for parameter 'LanIp'".

@@ -1,6 +1,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { buildDefaultMedicationRowsForOrganization } from '../_shared/defaultMedicationCatalog.ts'
+import { readAllRows } from '../_shared/defaultCatalogSync.ts'
 import { provisionNhisCatalogForOrganization } from '../_shared/nhisCatalogProvisioning.ts'
 
 const USERS_PER_PAGE = 200
@@ -602,17 +603,13 @@ const seedDefaultMedicationCatalog = async (
   organizationId: string,
   branchId: string | null = null
 ) => {
-  const { data: existingDrugs, error } = await adminClient
-    .from('drugs')
-    .select('batch_number')
-    .eq('organization_id', organizationId)
-
-  if (error) {
-    throw error
-  }
+  // CATALOG-DUP: read every row, not just the first 1,000, or a repeat run adds the catalogue again.
+  const existingDrugs = await readAllRows(() =>
+    adminClient.from('drugs').select('batch_number').eq('organization_id', organizationId)
+  )
 
   const existingBatchNumbers = new Set(
-    (existingDrugs || [])
+    existingDrugs
       .map((row) => normalizeText(row.batch_number).toUpperCase())
       .filter(Boolean)
   )
