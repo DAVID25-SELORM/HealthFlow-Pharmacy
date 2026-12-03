@@ -13,6 +13,7 @@ import {
   checkOrganizationReadiness,
   createPharmacyTenant,
   deactivateBranchSyncClient,
+  DUPLICATE_SYNC_TOKEN_MESSAGE,
   listBranchSyncClients,
   listBranchSyncSetupOptions,
   registerBranchSyncClient,
@@ -107,6 +108,27 @@ describe('tenantAdminService branch sync administration', () => {
         branchSyncToken: 'generated-token',
       },
     })
+  })
+
+  it('explains a reused branch sync token in plain words instead of the database error', async () => {
+    mocks.invokeSupabaseFunction.mockResolvedValue({
+      data: null,
+      error: new Error('duplicate key value violates unique constraint "branch_sync_clients_token_hash_key"'),
+    })
+
+    await expect(
+      registerBranchSyncClient({ organizationId: 'org-1', branchId: 'branch-1', name: 'Pretend till' })
+    ).rejects.toThrow(DUPLICATE_SYNC_TOKEN_MESSAGE)
+    expect(DUPLICATE_SYNC_TOKEN_MESSAGE).toMatch(/clear the branch sync token field/i)
+  })
+
+  it('passes other registration errors through unchanged', async () => {
+    const failure = new Error('Branch does not belong to the organization.')
+    mocks.invokeSupabaseFunction.mockResolvedValue({ data: null, error: failure })
+
+    await expect(
+      registerBranchSyncClient({ organizationId: 'org-1', branchId: 'branch-1', name: 'Pretend till' })
+    ).rejects.toBe(failure)
   })
 
   it('lists and deactivates clients through the protected tenant function', async () => {

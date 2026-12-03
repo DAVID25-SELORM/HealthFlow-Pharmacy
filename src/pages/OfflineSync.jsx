@@ -606,16 +606,21 @@ export default function OfflineSync() {
   const registerSetupClient = async ({ quiet = false } = {}) => {
     try {
       setSetupLoading(true)
-      setSetupResult(null)
-      setSetupApplied(false)
+      // A token can be registered only once, so a generated one is never put in the form: the next
+      // registration makes a new one unless the user types their own.
       const branchSyncToken = setupForm.branchSyncToken.trim() || generateSetupToken()
       const nhiaConfigSecretKey = generateSetupToken()
       const result = await registerBranchSyncClient({
         ...setupForm,
         branchSyncToken,
       })
-      setSetupForm((current) => ({ ...current, branchSyncToken }))
-      setSetupResult({ ...result, nhiaConfigSecretKey })
+      const registration = { ...result, nhiaConfigSecretKey, machineName: setupForm.name }
+      // The token is now used up; clearing the field also keeps it out of screenshots.
+      setSetupForm((current) => ({ ...current, branchSyncToken: '' }))
+      // Replaced only on success, so a failed attempt keeps the previous setup block on screen.
+      setSetupResult(registration)
+      setSetupApplied(false)
+      setOneTapFileName('')
       await recordOfflineInstallerInstallationStatus({
         status: 'machine_registered',
         organizationId: result.organizationId,
@@ -625,7 +630,7 @@ export default function OfflineSync() {
       }).catch(() => {})
       await loadSetupClients(setupForm.organizationId)
       if (!quiet) notify('Main Computer registered. Apply the facility connection to continue.', 'success')
-      return { ...result, nhiaConfigSecretKey }
+      return registration
     } catch (setupError) {
       notify(setupError.message || 'Unable to register branch sync client.', 'error')
       return null
@@ -1096,7 +1101,7 @@ export default function OfflineSync() {
       notify('The setup file needs the HealthFlow Cloud address and key, which this deployment does not have.', 'error')
       return
     }
-    downloadTextFile(buildSetupFile({ result, machineName: setupForm.name, ...setupBlockOptions }))
+    downloadTextFile(buildSetupFile({ result, machineName: result.machineName, ...setupBlockOptions }))
   }
 
   // One tap: check the installer can be downloaded, register this machine, then download the installer
@@ -1753,10 +1758,7 @@ export default function OfflineSync() {
               <span>Branch sync token</span>
               <input
                 value={setupForm.branchSyncToken}
-                onChange={(event) => {
-                  updateSetupForm('branchSyncToken', event.target.value)
-                  setSetupResult(null)
-                }}
+                onChange={(event) => updateSetupForm('branchSyncToken', event.target.value)}
                 placeholder="Leave blank to generate a secure token"
                 disabled={setupLoading}
               />

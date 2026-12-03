@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   deactivateBranchSyncClient: vi.fn(),
   getActiveOfflineInstallerRelease: vi.fn(),
   requestOfflineInstallerDownload: vi.fn(),
+  recordOfflineInstallerInstallationStatus: vi.fn(),
   useAuth: vi.fn(),
   useTenant: vi.fn(),
 }))
@@ -90,6 +91,7 @@ vi.mock('../services/offlinePosCache', () => ({
 vi.mock('../services/offlineInstallerReleaseService', () => ({
   getActiveOfflineInstallerRelease: mocks.getActiveOfflineInstallerRelease,
   requestOfflineInstallerDownload: mocks.requestOfflineInstallerDownload,
+  recordOfflineInstallerInstallationStatus: mocks.recordOfflineInstallerInstallationStatus,
 }))
 
 const renderAdvanced = () => {
@@ -123,6 +125,7 @@ describe('OfflineSync branch registration', () => {
     mocks.reconnectBranchSync.mockResolvedValue({ status: { pending: 0, failed: 0 } })
     mocks.retryBranchSyncIssue.mockResolvedValue({})
     mocks.requestOfflineInstallerDownload.mockResolvedValue(null)
+    mocks.recordOfflineInstallerInstallationStatus.mockResolvedValue(null)
     mocks.listBranchSyncSetupOptions.mockResolvedValue({
       organizations: [
         {
@@ -191,6 +194,83 @@ describe('OfflineSync branch registration', () => {
     expect(setupBlock).toHaveTextContent('SUPABASE_URL=')
     expect(setupBlock).toHaveTextContent('SUPABASE_SYNC_KEY=')
     expect(screen.getByText(/unused setup blocks expire automatically/i)).toBeInTheDocument()
+  })
+
+  describe('registering the same client name again', () => {
+    beforeEach(() => {
+      mocks.listBranchSyncSetupOptions.mockResolvedValue({
+        organizations: [{ id: 'org-1', name: 'Quillbrook Test Pharmacy', status: 'active' }],
+        branches: [{ id: 'branch-1', organization_id: 'org-1', name: 'Quillbrook Counter' }],
+      })
+      mocks.listBranchSyncClients.mockResolvedValue([
+        { id: 'client-existing', name: 'Pretend till', branchId: 'branch-1', isActive: true },
+      ])
+      // Echo the submitted token, as the cloud service does.
+      mocks.registerBranchSyncClient.mockImplementation(async ({ branchSyncToken }) => ({
+        syncClientId: 'client-new',
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        branchSyncToken,
+      }))
+    })
+
+    const tokenField = () => screen.getByLabelText('Branch sync token')
+    const submittedToken = (call) => mocks.registerBranchSyncClient.mock.calls[call][0].branchSyncToken
+
+    const register = async (expectedCalls) => {
+      const button = screen.getByRole('button', { name: 'Register Sync Client' })
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      await waitFor(() => expect(mocks.registerBranchSyncClient).toHaveBeenCalledTimes(expectedCalls))
+      await waitFor(() => expect(button).toBeEnabled())
+    }
+
+    const openSetup = async () => {
+      renderAdvanced()
+      await screen.findByText('Pretend till')
+    }
+
+    it('generates a new token each time and never puts it in the token field', async () => {
+      await openSetup()
+
+      await register(1)
+      expect(submittedToken(0).length).toBeGreaterThanOrEqual(32)
+      expect(tokenField()).toHaveValue('')
+
+      await register(2)
+      expect(submittedToken(1).length).toBeGreaterThanOrEqual(32)
+      expect(submittedToken(1)).not.toBe(submittedToken(0))
+      expect(tokenField()).toHaveValue('')
+      expect(screen.getByText(/PORT=4780/)).toHaveTextContent(`BRANCH_SYNC_TOKEN=${submittedToken(1)}`)
+    })
+
+    it('uses a typed token once, then clears it', async () => {
+      await openSetup()
+      fireEvent.change(tokenField(), { target: { value: 'invented-token-'.repeat(3) } })
+
+      await register(1)
+      expect(submittedToken(0)).toBe('invented-token-'.repeat(3))
+      expect(tokenField()).toHaveValue('')
+
+      await register(2)
+      expect(submittedToken(1)).not.toBe(submittedToken(0))
+    })
+
+    it('keeps the previous setup block when a later attempt fails, even while the token field is edited', async () => {
+      await openSetup()
+      await register(1)
+      const firstToken = submittedToken(0)
+
+      mocks.registerBranchSyncClient.mockRejectedValueOnce(new Error('That token was already used.'))
+      fireEvent.change(tokenField(), { target: { value: 'reused-invented-token-'.repeat(2) } })
+      await register(2)
+
+      expect(mocks.notify).toHaveBeenCalledWith('That token was already used.', 'error')
+      expect(tokenField()).toHaveValue('reused-invented-token-'.repeat(2))
+      fireEvent.change(tokenField(), { target: { value: '' } })
+      expect(screen.getByText(/PORT=4780/)).toHaveTextContent(`BRANCH_SYNC_TOKEN=${firstToken}`)
+      expect(screen.getByRole('button', { name: /Download setup file/ })).toBeInTheDocument()
+    })
   })
 
   it('offers the one-tap offline setup, switched off with the reason while no installer is published', async () => {
