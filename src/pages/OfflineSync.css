@@ -352,6 +352,22 @@
   gap: 0.4rem;
 }
 
+.branch-setup-secrets-note {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  gap: 0.5rem;
+  justify-content: space-between;
+  padding: 0.6rem 1rem;
+}
+
+.branch-setup-secrets-note .btn {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
 .branch-setup-env-wrapper {
   position: relative;
 }

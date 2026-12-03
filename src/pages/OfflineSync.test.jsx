@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   getActiveOfflineInstallerRelease: vi.fn(),
   requestOfflineInstallerDownload: vi.fn(),
   recordOfflineInstallerInstallationStatus: vi.fn(),
+  applyBranchCloudConfiguration: vi.fn(),
   useAuth: vi.fn(),
   useTenant: vi.fn(),
 }))
@@ -51,6 +52,7 @@ vi.mock('../services/tenantAdminService', () => ({
 }))
 
 vi.mock('../services/branchServerApi', () => ({
+  applyBranchCloudConfiguration: mocks.applyBranchCloudConfiguration,
   checkBranchServerUpdates: mocks.checkBranchServerUpdates,
   createNhiaBatch: vi.fn(),
   downloadNhiaBatchExport: vi.fn(),
@@ -100,6 +102,8 @@ const renderAdvanced = () => {
   if (toggle) fireEvent.click(toggle)
   return view
 }
+
+const showSecrets = () => fireEvent.click(screen.getByRole('button', { name: 'Show secrets' }))
 
 describe('OfflineSync branch registration', () => {
   beforeEach(() => {
@@ -186,6 +190,7 @@ describe('OfflineSync branch registration', () => {
     })
 
     const setupBlock = await screen.findByText(/PORT=4780/)
+    showSecrets()
     expect(setupBlock).not.toHaveTextContent('BRANCH_SERVER_TOKEN=')
     expect(setupBlock).toHaveTextContent('NHIA_CONFIG_SECRET_KEY=')
     expect(setupBlock).toHaveTextContent('ORGANIZATION_ID=org-1')
@@ -241,6 +246,7 @@ describe('OfflineSync branch registration', () => {
       expect(submittedToken(1).length).toBeGreaterThanOrEqual(32)
       expect(submittedToken(1)).not.toBe(submittedToken(0))
       expect(tokenField()).toHaveValue('')
+      showSecrets()
       expect(screen.getByText(/PORT=4780/)).toHaveTextContent(`BRANCH_SYNC_TOKEN=${submittedToken(1)}`)
     })
 
@@ -268,8 +274,166 @@ describe('OfflineSync branch registration', () => {
       expect(mocks.notify).toHaveBeenCalledWith('That token was already used.', 'error')
       expect(tokenField()).toHaveValue('reused-invented-token-'.repeat(2))
       fireEvent.change(tokenField(), { target: { value: '' } })
+      showSecrets()
       expect(screen.getByText(/PORT=4780/)).toHaveTextContent(`BRANCH_SYNC_TOKEN=${firstToken}`)
       expect(screen.getByRole('button', { name: /Download setup file/ })).toBeInTheDocument()
+    })
+  })
+
+  describe('secrets in the setup block', () => {
+    const TOKEN = 'made-up-sync-token-'.repeat(2)
+    const HIDDEN = '••••••••'
+    const NHIA_KEY = /NHIA_CONFIG_SECRET_KEY=([A-Za-z0-9+/=]{44})/
+
+    beforeEach(() => {
+      mocks.listBranchSyncSetupOptions.mockResolvedValue({
+        organizations: [{ id: 'org-1', name: 'Quillbrook Test Pharmacy', status: 'active' }],
+        branches: [{ id: 'branch-1', organization_id: 'org-1', name: 'Quillbrook Counter' }],
+      })
+      mocks.listBranchSyncClients.mockResolvedValue([
+        { id: 'client-existing', name: 'Pretend till', branchId: 'branch-1', isActive: true },
+      ])
+      mocks.registerBranchSyncClient.mockResolvedValue({
+        syncClientId: 'client-new',
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        branchSyncToken: TOKEN,
+      })
+    })
+
+    afterEach(() => {
+      delete window.navigator.clipboard
+    })
+
+    const stubClipboard = (writeText) =>
+      Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } })
+
+    const registerAndFindBlock = async () => {
+      await screen.findByText('Pretend till')
+      fireEvent.click(screen.getByRole('button', { name: 'Register Sync Client' }))
+      return screen.findByText(/PORT=4780/)
+    }
+
+    const expectMasked = (block) => {
+      expect(block).toHaveTextContent(`BRANCH_SYNC_TOKEN=${HIDDEN}`)
+      expect(block).toHaveTextContent(`NHIA_CONFIG_SECRET_KEY=${HIDDEN}`)
+      expect(block).toHaveTextContent('ORGANIZATION_ID=org-1')
+      expect(block.textContent).not.toMatch(NHIA_KEY)
+      expect(document.body.innerHTML).not.toContain(TOKEN)
+    }
+
+    it('are hidden until asked for, and can be hidden again', async () => {
+      renderAdvanced()
+      const block = await registerAndFindBlock()
+      expectMasked(block)
+
+      showSecrets()
+      expect(block).toHaveTextContent(`BRANCH_SYNC_TOKEN=${TOKEN}`)
+      expect(block.textContent).toMatch(NHIA_KEY)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hide secrets' }))
+      expectMasked(block)
+    })
+
+    it('are hidden again after the next registration', async () => {
+      renderAdvanced()
+      const block = await registerAndFindBlock()
+      showSecrets()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Register Sync Client' }))
+
+      await screen.findByRole('button', { name: 'Show secrets' })
+      expectMasked(block)
+    })
+
+    it('are copied in full while hidden on screen', async () => {
+      const writeText = vi.fn().mockResolvedValue()
+      stubClipboard(writeText)
+      renderAdvanced()
+      const block = await registerAndFindBlock()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+      await screen.findByRole('button', { name: 'Copied!' })
+
+      const copied = writeText.mock.calls[0][0]
+      expect(copied).toContain(`BRANCH_SYNC_TOKEN=${TOKEN}`)
+      expect(copied).toMatch(NHIA_KEY)
+      expect(copied).not.toContain(HIDDEN)
+      expectMasked(block)
+    })
+
+    it('says how to get them when copying fails', async () => {
+      stubClipboard(vi.fn().mockRejectedValue(new Error('blocked')))
+      renderAdvanced()
+      await registerAndFindBlock()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+
+      await waitFor(() =>
+        expect(mocks.notify).toHaveBeenCalledWith(expect.stringMatching(/Could not copy.*Show secrets/), 'error')
+      )
+    })
+
+    it('reach the setup files and the local server in full while hidden on screen', async () => {
+      vi.resetModules()
+      vi.stubEnv('VITE_SUPABASE_URL', 'https://invented-project.example.test')
+      vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'invented-publishable-key')
+      vi.stubEnv('VITE_HEALTHFLOW_INSTALLER_URL', 'https://cdn.example.test/invented-installer.zip')
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 200 })))
+      mocks.getBranchServerConfig.mockReturnValue({ enabled: true, token: 'test', url: 'http://localhost:4780' })
+      mocks.getBranchServerHealth.mockResolvedValue({ ok: true })
+      mocks.getBranchSyncStatus.mockResolvedValue({})
+      mocks.getBranchUpdateStatus.mockResolvedValue(null)
+      mocks.applyBranchCloudConfiguration.mockResolvedValue({})
+      const savedFiles = []
+      window.URL.createObjectURL = vi.fn((blob) => {
+        savedFiles.push(blob)
+        return 'blob:setup'
+      })
+      window.URL.revokeObjectURL = vi.fn()
+      const clickSpy = vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+      const readFile = (blob) => new Promise((resolve) => {
+        const reader = new window.FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.readAsText(blob)
+      })
+      const expectRealValues = async (blob) => {
+        const content = await readFile(blob)
+        expect(content).toContain(`BRANCH_SYNC_TOKEN=${TOKEN}`)
+        expect(content).toMatch(NHIA_KEY)
+        expect(content).not.toContain(HIDDEN)
+      }
+      const { default: FreshOfflineSync } = await import('./OfflineSync')
+
+      render(<FreshOfflineSync />)
+      fireEvent.click(screen.getByRole('button', { name: 'Advanced / Technical Details' }))
+      const block = await registerAndFindBlock()
+
+      fireEvent.click(screen.getByRole('button', { name: /Download setup file/ }))
+      expect(savedFiles).toHaveLength(1)
+      await expectRealValues(savedFiles[0])
+
+      const apply = screen.getByRole('button', { name: 'Apply to Local Server' })
+      await waitFor(() => expect(apply).toBeEnabled())
+      fireEvent.click(apply)
+      await waitFor(() => expect(mocks.applyBranchCloudConfiguration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          branchSyncToken: TOKEN,
+          nhiaConfigSecretKey: expect.stringMatching(/^[A-Za-z0-9+/=]{44}$/),
+        })
+      ))
+
+      window.addEventListener('healthflow:app-dialog', (event) => {
+        event.detail.markHandled()
+        event.detail.resolve(true)
+      }, { once: true })
+      const oneTap = screen.getByRole('button', { name: /Set up offline on a computer/ })
+      await waitFor(() => expect(oneTap).toBeEnabled())
+      fireEvent.click(oneTap)
+      await waitFor(() => expect(savedFiles).toHaveLength(2))
+      await expectRealValues(savedFiles[1])
+      expectMasked(block)
+      clickSpy.mockRestore()
     })
   })
 

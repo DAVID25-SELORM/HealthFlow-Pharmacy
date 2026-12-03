@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, ClipboardCopy, Download, RefreshCcw, Server, UploadCloud } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ClipboardCopy, Download, Eye, EyeOff, RefreshCcw, Server, UploadCloud } from 'lucide-react'
 import {
   buildSetupBlockText,
   buildSetupFile,
@@ -196,6 +196,10 @@ const setupBlockOptions = {
   updatePublicKey: branchUpdatePublicKey,
 }
 const setupBlockFor = (result) => buildSetupBlockText({ result, ...setupBlockOptions })
+// For the screen only: users screenshot this page. Copy, the setup files and Apply use the real values.
+const HIDDEN_SECRET = '••••••••'
+const maskedSetupBlockFor = (result) =>
+  setupBlockFor({ ...result, branchSyncToken: HIDDEN_SECRET, nhiaConfigSecretKey: HIDDEN_SECRET })
 
 const buildNhiaForm =(settings, organization) => {
   const resolved = applyNhiaFacilityDefaults(settings, organization)
@@ -270,6 +274,7 @@ export default function OfflineSync() {
     branchSyncToken: '',
   })
   const [setupResult, setSetupResult] = useState(null)
+  const [setupSecretsShown, setSetupSecretsShown] = useState(false)
   const [oneTapFileName, setOneTapFileName] = useState('')
   const [setupClients, setSetupClients] = useState([])
   const [setupLoading, setSetupLoading] = useState(false)
@@ -619,6 +624,7 @@ export default function OfflineSync() {
       setSetupForm((current) => ({ ...current, branchSyncToken: '' }))
       // Replaced only on success, so a failed attempt keeps the previous setup block on screen.
       setSetupResult(registration)
+      setSetupSecretsShown(false)
       setSetupApplied(false)
       setOneTapFileName('')
       await recordOfflineInstallerInstallationStatus({
@@ -1353,12 +1359,16 @@ export default function OfflineSync() {
   const expectedBranchId = branch?.id || profile?.branch_id || (isSuperAdmin ? setupForm.branchId : '')
   const offlineSummary = getOfflineModeSummary({ config, health, readiness, status, organizationId: expectedOrganizationId, branchId: expectedBranchId, busy: busyAction, test: offlineTest, productionVerification: activationRecord, internetAvailable: connectivity.internetAvailable })
 
-  const copyEnvBlock = useCallback((envText) => {
-    navigator.clipboard.writeText(envText).then(() => {
+  const copyEnvBlock = useCallback(async (envText) => {
+    try {
+      await navigator.clipboard.writeText(envText)
       setEnvCopied(true)
       setTimeout(() => setEnvCopied(false), 2500)
-    }).catch(() => {})
-  }, [])
+    } catch {
+      // The block on screen is masked, so say how to get the real values another way.
+      notify('Could not copy. Use Download setup file, or press Show secrets and copy the text yourself.', 'error')
+    }
+  }, [notify])
 
   const isNotConfigured = error === 'Local branch server is not configured in this browser.'
   const isUnreachable = !isNotConfigured && Boolean(error)
@@ -1807,8 +1817,25 @@ export default function OfflineSync() {
                   {formatDateTime(setupResult.activationExpiresAt)} — unused setup blocks expire automatically.
                 </p>
               )}
+              <div className="branch-setup-secrets-note">
+                <span>
+                  {setupSecretsShown
+                    ? 'Secrets are showing. Hide them before taking a screenshot.'
+                    : 'Secrets are hidden on screen. Copy and Download setup file include the real values.'}
+                </span>
+                <button
+                  className="btn btn-outline btn-sm"
+                  type="button"
+                  onClick={() => setSetupSecretsShown((shown) => !shown)}
+                >
+                  {setupSecretsShown ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {setupSecretsShown ? 'Hide secrets' : 'Show secrets'}
+                </button>
+              </div>
               <div className="branch-setup-env-wrapper">
-                <pre className="branch-setup-env">{setupBlockFor(setupResult)}</pre>
+                <pre className="branch-setup-env">
+                  {setupSecretsShown ? setupBlockFor(setupResult) : maskedSetupBlockFor(setupResult)}
+                </pre>
                 <button
                   className="btn btn-outline btn-sm branch-setup-copy-btn"
                   type="button"
