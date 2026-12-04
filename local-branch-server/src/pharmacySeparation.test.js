@@ -325,7 +325,7 @@ describe('clearing settings for a new pharmacy', () => {
     const cleared = [
       'ORGANIZATION_ID', 'BRANCH_ID', 'BRANCH_SYNC_TOKEN', 'BRANCH_SERVER_TOKEN', 'NHIA_CONFIG_SECRET_KEY',
       'NHIA_FACILITY_CODE', 'NHIA_CREDENTIAL_CODE', 'FACILITY_NAME', 'FACILITY_PHONE', 'CLAIMIT_UPSTREAM_API_SECRET',
-      'PAYSTACK_SECRET_KEY', 'SMS_HUBTEL_CLIENT_SECRET',
+      'PAYSTACK_SECRET_KEY', 'SMS_HUBTEL_CLIENT_SECRET', 'CLAIM_BRIDGE_ENABLED', 'CLAIM_BRIDGE_TOKEN',
     ]
     const result = clearFacilitySettings([...kept, ...cleared.map((name) => `${name}=value-of-old-pharmacy`)].join('\n'))
     expect(result.split('\n')).toEqual([...kept, ...cleared.map((name) => `${name}=`)])

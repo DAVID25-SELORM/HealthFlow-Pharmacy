@@ -40,7 +40,10 @@ const resolveClaimBridgeEnabled = () => {
     return toBoolean(configured)
   }
 
-  return Boolean(process.env.CLAIMIT_UPSTREAM_BASE_URL)
+  // Never switched on just because an address was left behind: without a strong key it stays off, instead of
+  // stopping the whole pharmacy server. Switching it on explicitly with a weak key is still refused.
+  const token = String(process.env.CLAIM_BRIDGE_TOKEN || '')
+  return Boolean(process.env.CLAIMIT_UPSTREAM_BASE_URL) && !isWeakPlaceholder(token) && token.length >= 32
 }
 
 const resolveTrustProxy = () => {

@@ -591,6 +591,8 @@ export default function OfflineSync() {
           `Repair checked ${syncResult.total || 0} event${syncResult.total === 1 ? '' : 's'}: ${syncResult.synced || 0} synced, ${syncResult.failed || 0} failed.`,
           syncResult.failed ? 'warning' : 'success'
         )
+      } else if (result?.incomplete) {
+        notify(`${label} is incomplete: not all stock rows could be downloaded. Contact HealthFlow support.`, 'warning')
       } else {
         notify(`${label} completed.`, 'success')
       }

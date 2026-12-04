@@ -1394,7 +1394,7 @@ const Purchases = () => {
                       <div className="item-name">{item.drug_name}</div>
                       {item.brand_name && <div className="item-meta">Brand: {item.brand_name}</div>}
                       {item.generic_name && <div className="item-meta">Generic: {item.generic_name}</div>}
-                      {item.sale_on_return && <div className="item-meta item-meta--flag">Sale on return</div>}
+                      {Boolean(item.sale_on_return) && <div className="item-meta item-meta--flag">Sale on return</div>}
                     </td>
                     <td>{item.quantity}</td>
                     {viewPurchase.status !== 'draft' && <td>{item.received_quantity ?? 0}</td>}

@@ -8,7 +8,7 @@ import Database from 'better-sqlite3'
 // Settings that belong to one pharmacy. Product settings (cloud address, update key, certificates, ports) stay.
 const FACILITY_SETTING = new RegExp(
   '^(ORGANIZATION_ID|BRANCH_ID|BRANCH_SYNC_TOKEN|BRANCH_SERVER_TOKEN|' +
-  'NHIA_(?!BASE_URL$|ELIGIBILITY_BASE_URL$).+|FACILITY_.+|' +
+  'NHIA_(?!BASE_URL$|ELIGIBILITY_BASE_URL$).+|FACILITY_.+|CLAIM_BRIDGE_(ENABLED|TOKEN)|' +
   'CLAIMIT_UPSTREAM_(API_KEY|API_SECRET|BEARER_TOKEN|USERNAME|PASSWORD)|' +
   '(PAYSTACK|HUBTEL|MOMO|SMS)_.+)$'
 )
