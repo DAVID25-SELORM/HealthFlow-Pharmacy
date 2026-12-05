@@ -27,7 +27,7 @@ const toInput = (value) => (Math.round((Number(value) || 0) * 100) / 100).toFixe
  * The field being edited keeps its raw text (so "40.0", "4." or an empty box can be typed); the other field is
  * derived, and a value above the bill is capped at the bill. `edited` is 'cover', 'topup' or '' (nothing typed yet).
  */
-export const reconcilePrivateInsuranceInputs = ({ total, insuranceCover, patientTopUp, edited }) => {
+export const reconcilePrivateInsuranceInputs = ({ total, insuranceCover, patientTopUp, edited, defaultCover }) => {
   const bill = Math.max(0, Number(total) || 0)
   const clamp = (value) => Math.min(Math.max(Number.isFinite(value) ? value : 0, 0), bill)
   if (edited === 'cover') {
@@ -44,7 +44,12 @@ export const reconcilePrivateInsuranceInputs = ({ total, insuranceCover, patient
       patientTopUp: Number.isFinite(typed) && typed > bill ? toInput(bill) : patientTopUp,
     }
   }
-  // Nothing typed: default to the insurer covering the whole bill, clamped if the bill changed.
+  // Nothing typed: the insurer's priced cover when the pharmacy has set the insurer up (its prices and per-visit
+  // limit, recomputed as the cart changes); otherwise the insurer covers the whole bill, clamped if the bill changed.
+  if (defaultCover !== undefined && defaultCover !== null && Number.isFinite(Number(defaultCover))) {
+    const priced = clamp(Number(defaultCover))
+    return { insuranceCover: toInput(priced), patientTopUp: toInput(bill - priced) }
+  }
   const cover = insuranceCover === '' ? bill : clamp(Number.parseFloat(insuranceCover))
   return { insuranceCover: toInput(cover), patientTopUp: toInput(bill - cover) }
 }

@@ -61,6 +61,37 @@ lines. NHIS entries show prescribed quantity, served quantity, and serving
 status. History is loaded only when opened so the main patient list remains
 fast.
 
+### Private insurance: insurers, billing and payments
+
+**Set up insurers (Claims > Insurers).** Add each private insurer that has a per-visit limit or its own medicine
+prices. For each one you can enter a **per-visit limit** and an **agreed price list**: type prices one at a time, or
+**Import from Excel or CSV** (columns headed *Medicine* and *Price*; *Download template* gives an example). Choose
+*Add to the current list* or *Replace the whole list*. Insurers you do not set up are covered at normal prices with
+no limit. An insurer's name cannot be changed after it is added, because patients and claims use it; switch an old
+one off instead.
+
+**At the till.** Choose the patient and *Private Insurance*. The patient's bill is your normal selling price. The
+insurer covers its agreed price where one is listed, otherwise the normal price, and the patient pays any
+difference. If the insurer has a per-visit limit, it pays up to the limit and the patient pays the rest. The till
+shows how the split was reached. You can still change the cover by hand; the claim records that it was changed.
+
+**Billing (Claims > Insurance Billing).**
+
+1. **To bill** lists every private insurance visit not yet billed, grouped by insurer. Filter by insurer and dates,
+   open a visit with *Correct* to fix medicines, quantities or prices (this changes the bill only, not the sale).
+2. *Prepare bill* puts all of that insurer's visits for a period on one bill (or tick visits and *Bill ticked*).
+   The bill appears under **Bills to submit**, where you can still correct visits, add or take them off, or delete
+   the draft.
+3. Send the bill: *Print or save as PDF*, *Excel*, or *Table for insurer website* (copy and paste into the
+   insurer's site). Then press *Submit bill* and record how and when it was sent. Its visits move to
+   **Submitted claims** and can no longer be changed.
+4. When the insurer replies, open the bill and *Record insurer response*: approve each visit (enter a lower amount
+   for a partial approval) or reject it with the insurer's reason.
+5. When the insurer pays, *Record payment* on the bill. The payment is spread over the approved visits, oldest
+   first, and shows in Accounting. The bill shows *Settled* when nothing approved is still owed.
+
+Billing needs an internet connection. Offline computers keep selling: their visits appear in To bill once they sync.
+
 ## 5. NHIS pharmacy workflow
 
 Claims Officers have three distinct actions:

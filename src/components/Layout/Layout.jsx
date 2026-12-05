@@ -60,6 +60,8 @@ const pageTitles = {
   '/sales': 'Sales (POS)',
   '/patients': 'Patients',
   '/claims': 'Claims',
+  '/insurance-billing': 'Insurance Billing',
+  '/insurers': 'Insurers',
   '/purchases': 'Purchases',
   '/reorder': 'Reorder Centre',
   '/nhis': 'NHIS',

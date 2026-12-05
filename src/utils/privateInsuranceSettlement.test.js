@@ -75,4 +75,14 @@ describe('typing in the linked Private Insurance boxes (regression: only the arr
     expect(r({ insuranceCover: '' })).toEqual({ insuranceCover: '40.00', patientTopUp: '0.00' })
     expect(r({ total: 30, insuranceCover: '40.00' })).toEqual({ insuranceCover: '30.00', patientTopUp: '0.00' })
   })
+
+  it('with nothing typed it follows the insurer-priced cover (prices and per-visit limit), capped at the bill', () => {
+    expect(r({ defaultCover: 25 })).toEqual({ insuranceCover: '25.00', patientTopUp: '15.00' })
+    expect(r({ insuranceCover: '40.00', defaultCover: 32.5 })).toEqual({ insuranceCover: '32.50', patientTopUp: '7.50' })
+    expect(r({ defaultCover: 90 })).toEqual({ insuranceCover: '40.00', patientTopUp: '0.00' })
+  })
+
+  it('a cashier who has typed keeps their figure even when an insurer-priced cover exists', () => {
+    expect(r({ edited: 'cover', insuranceCover: '35', defaultCover: 25 })).toEqual({ insuranceCover: '35', patientTopUp: '5.00' })
+  })
 })
