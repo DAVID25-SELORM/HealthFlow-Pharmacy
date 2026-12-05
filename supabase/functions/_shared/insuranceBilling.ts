@@ -1,0 +1,339 @@
+// Private insurance: insurer setup (per-visit limit, price list) and billing (to bill -> bill -> submitted ->
+// insurer response -> payment). Every write that changes more than one row goes through a service-only SQL function
+// (see 20261205090000_private_insurance_billing.sql) so it happens completely or not at all.
+
+export const INSURANCE_ACTIONS = [
+  'get_insurance_providers',
+  'save_insurance_provider',
+  'save_insurance_provider_prices',
+  'delete_insurance_provider_price',
+  'get_insurance_billing_workspace',
+  'create_insurance_bill',
+  'add_claims_to_insurance_bill',
+  'remove_claim_from_insurance_bill',
+  'delete_insurance_bill',
+  'submit_insurance_bill',
+  'record_insurance_bill_response',
+  'record_insurance_bill_payment',
+] as const
+
+export type InsuranceAction = (typeof INSURANCE_ACTIONS)[number]
+
+export const isInsuranceAction = (action: string): action is InsuranceAction =>
+  (INSURANCE_ACTIONS as readonly string[]).includes(action)
+
+// Reading the insurer setup is needed by every cashier at the till; everything else is claims work.
+const ACTIONS_OPEN_TO_ALL_STAFF = new Set<string>(['get_insurance_providers'])
+
+type QueryResult = { data: unknown; error: { message?: string; code?: string } | null }
+// deno-lint-ignore no-explicit-any
+type Client = { from: (table: string) => any; rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<QueryResult> }
+
+export type InsuranceContext = {
+  client: Client
+  requesterId: string
+  organizationId: string
+  payload: Record<string, unknown>
+  requireClaimsAccess: (message: string) => void
+}
+
+const text = (value: unknown) => (typeof value === 'string' ? value.trim() : value == null ? '' : String(value).trim())
+
+const requireText = (value: unknown, label: string) => {
+  const result = text(value)
+  if (!result) throw new Error(`${label} is required.`)
+  return result
+}
+
+const optionalDate = (value: unknown, label: string) => {
+  const result = text(value)
+  if (!result) return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(result) || Number.isNaN(Date.parse(`${result}T00:00:00Z`))) {
+    throw new Error(`${label} must be a valid date.`)
+  }
+  return result
+}
+
+const requireDate = (value: unknown, label: string) => {
+  const result = optionalDate(value, label)
+  if (!result) throw new Error(`${label} is required.`)
+  return result
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const requireId = (value: unknown, label: string) => {
+  const result = requireText(value, label)
+  if (!UUID_PATTERN.test(result)) throw new Error(`${label} is not valid.`)
+  return result
+}
+
+const idList = (value: unknown, label: string) => {
+  if (!Array.isArray(value)) return null
+  const ids = [...new Set(value.map((item) => text(item)).filter(Boolean))]
+  ids.forEach((id) => requireId(id, label))
+  return ids
+}
+
+const money = (value: unknown, label: string, { allowZero = false } = {}) => {
+  const amount = Number(value)
+  if (!Number.isFinite(amount) || amount < 0 || (!allowZero && amount === 0)) {
+    throw new Error(`${label} must be ${allowZero ? '0 or more' : 'more than 0'}.`)
+  }
+  return Math.round(amount * 100) / 100
+}
+
+const normalizeName = (value: string) => value.toLowerCase().replace(/\s+/g, ' ').trim()
+
+const unwrap = <T>(result: QueryResult, fallbackMessage: string): T => {
+  if (result.error) throw new Error(result.error.message || fallbackMessage)
+  return result.data as T
+}
+
+const rpc = async <T>(ctx: InsuranceContext, fn: string, args: Record<string, unknown>) =>
+  unwrap<T>(await ctx.client.rpc(fn, { p_org: ctx.organizationId, p_actor: ctx.requesterId, ...args }), 'The billing step could not be completed.')
+
+export const PROVIDER_SELECT = 'id, name, per_visit_limit, is_active, notes, updated_at, insurance_provider_prices (id, medicine_name, medicine_key, drug_id, price, updated_at)'
+
+const CLAIM_LINE_FIELDS = 'id, drug_id, drug_name, quantity, unit_price, total_price'
+export const TO_BILL_CLAIM_SELECT = `id, claim_number, patient_id, patient_name, insurance_provider, insurance_id, service_date, total_amount, claim_status, billing_stage, notes, branch_id, claim_items (${CLAIM_LINE_FIELDS}), patients (phone), branches (id, name)`
+export const BILL_SELECT = `*, claims (id, claim_number, patient_id, patient_name, insurance_id, service_date, total_amount, claim_status, approval_amount, rejection_reason, billing_stage, notes, branch_id, claim_items (${CLAIM_LINE_FIELDS}), claim_payments (paid_amount, payment_date, payment_method, payment_reference))`
+
+const getProviders = async (ctx: InsuranceContext) => {
+  const rows = unwrap<Record<string, unknown>[]>(
+    await ctx.client.from('insurance_providers').select(PROVIDER_SELECT).eq('organization_id', ctx.organizationId).order('name'),
+    'Unable to load insurers.'
+  )
+  return (rows || []).map((row) => ({
+    ...row,
+    prices: (row.insurance_provider_prices as unknown[]) || [],
+    insurance_provider_prices: undefined,
+  }))
+}
+
+const saveProvider = async (ctx: InsuranceContext) => {
+  const input = (ctx.payload.provider || {}) as Record<string, unknown>
+  const name = requireText(input.name, 'Insurer name')
+  if (name.length < 2 || name.length > 120) throw new Error('Insurer name must be 2 to 120 characters.')
+  if (normalizeName(name) === 'nhis') throw new Error('NHIS is set up in the NHIS module, not as a private insurer.')
+  const limitInput = input.perVisitLimit ?? input.per_visit_limit
+  const perVisitLimit = limitInput === null || limitInput === undefined || text(limitInput) === ''
+    ? null
+    : money(limitInput, 'Per-visit limit')
+  const record = {
+    name,
+    per_visit_limit: perVisitLimit,
+    is_active: input.isActive === undefined ? true : Boolean(input.isActive),
+    notes: text(input.notes) || null,
+    updated_by: ctx.requesterId,
+    updated_at: new Date().toISOString(),
+  }
+
+  const id = text(input.id)
+  if (id) {
+    requireId(id, 'Insurer')
+    const existing = unwrap<{ name: string } | null>(
+      await ctx.client.from('insurance_providers').select('id, name').eq('id', id).eq('organization_id', ctx.organizationId).maybeSingle(),
+      'Unable to load the insurer.'
+    )
+    if (!existing) throw new Error('Insurer not found.')
+    // Patients and claims refer to the insurer by name, so a rename would cut them off from its prices and limit.
+    if (normalizeName(existing.name) !== normalizeName(name)) {
+      throw new Error('An insurer\'s name cannot be changed once added, because patients and claims use it. Add a new insurer and switch the old one off instead.')
+    }
+    const result = await ctx.client.from('insurance_providers').update(record).eq('id', id).eq('organization_id', ctx.organizationId)
+      .select(PROVIDER_SELECT).single()
+    return { provider: unwrap(result, 'Unable to save the insurer.') }
+  }
+
+  const result = await ctx.client.from('insurance_providers')
+    .insert([{ ...record, organization_id: ctx.organizationId, created_by: ctx.requesterId }])
+    .select(PROVIDER_SELECT).single()
+  if (result.error?.code === '23505') throw new Error('An insurer with this name already exists.')
+  return { provider: unwrap(result, 'Unable to add the insurer.') }
+}
+
+export const MAX_PRICE_ROWS = 5000
+
+export const normalizePriceRows = (rows: unknown) => {
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error('Add at least one medicine price.')
+  if (rows.length > MAX_PRICE_ROWS) throw new Error(`A price list can have at most ${MAX_PRICE_ROWS.toLocaleString()} medicines.`)
+  const seen = new Map<string, { medicine_name: string; drug_id: string | null; price: number }>()
+  rows.forEach((row, index) => {
+    const item = (row || {}) as Record<string, unknown>
+    const name = text(item.medicineName ?? item.medicine_name ?? item.name)
+    if (!name) throw new Error(`Row ${index + 1} has no medicine name.`)
+    const drugId = text(item.drugId ?? item.drug_id)
+    const price = money(item.price, `The price for ${name}`, { allowZero: true })
+    // A later row for the same medicine replaces an earlier one, as the last price in a list wins.
+    seen.set(normalizeName(name), { medicine_name: name, drug_id: drugId && UUID_PATTERN.test(drugId) ? drugId : null, price })
+  })
+  return [...seen.values()]
+}
+
+const savePrices = async (ctx: InsuranceContext) => {
+  const providerId = requireId(ctx.payload.providerId, 'Insurer')
+  const rows = normalizePriceRows(ctx.payload.prices)
+  return await rpc(ctx, 'import_insurance_provider_prices', {
+    p_provider: providerId,
+    p_rows: rows,
+    p_replace: ctx.payload.replace === true,
+  })
+}
+
+const deletePrice = async (ctx: InsuranceContext) => {
+  const priceId = requireId(ctx.payload.priceId, 'Price')
+  unwrap(
+    await ctx.client.from('insurance_provider_prices').delete().eq('id', priceId).eq('organization_id', ctx.organizationId),
+    'Unable to remove the price.'
+  )
+  return { removed: priceId }
+}
+
+const getWorkspace = async (ctx: InsuranceContext) => {
+  const filters = (ctx.payload.filters || {}) as Record<string, unknown>
+  const startDate = optionalDate(filters.startDate, 'Start date')
+  const endDate = optionalDate(filters.endDate, 'End date')
+  const insurer = text(filters.insuranceProvider)
+
+  let toBill = ctx.client.from('claims').select(TO_BILL_CLAIM_SELECT)
+    .eq('organization_id', ctx.organizationId)
+    .eq('billing_stage', 'to_bill')
+    .not('insurance_provider', 'ilike', 'nhis')
+    .order('service_date', { ascending: true })
+    .limit(3000)
+  if (startDate) toBill = toBill.gte('service_date', startDate)
+  if (endDate) toBill = toBill.lte('service_date', endDate)
+  if (insurer) toBill = toBill.ilike('insurance_provider', insurer)
+
+  const [toBillResult, billsResult] = await Promise.all([
+    toBill,
+    ctx.client.from('insurance_bills').select(BILL_SELECT)
+      .eq('organization_id', ctx.organizationId)
+      .order('created_at', { ascending: false })
+      .limit(300),
+  ])
+
+  return {
+    toBill: unwrap<unknown[]>(toBillResult, 'Unable to load visits waiting to be billed.') || [],
+    bills: unwrap<unknown[]>(billsResult, 'Unable to load insurance bills.') || [],
+  }
+}
+
+const createBill = async (ctx: InsuranceContext) => {
+  const startDate = requireDate(ctx.payload.periodStart, 'Period start')
+  const endDate = requireDate(ctx.payload.periodEnd, 'Period end')
+  if (endDate < startDate) throw new Error('The period end must be on or after the period start.')
+  const claimIds = idList(ctx.payload.claimIds, 'Visit')
+  if (claimIds && claimIds.length === 0) throw new Error('Choose at least one visit to bill.')
+  const branchId = text(ctx.payload.branchId)
+  return await rpc(ctx, 'create_insurance_bill', {
+    p_provider: requireText(ctx.payload.insuranceProvider, 'Insurer'),
+    p_period_start: startDate,
+    p_period_end: endDate,
+    p_claim_ids: claimIds,
+    p_branch: branchId ? requireId(branchId, 'Branch') : null,
+    p_notes: text(ctx.payload.notes) || null,
+  })
+}
+
+const SUBMISSION_METHODS = new Set(['printed', 'email', 'excel', 'portal', 'other'])
+const PAYMENT_METHODS = new Set(['bank_transfer', 'cheque', 'cash', 'mobile_money', 'card', 'other'])
+
+export const normalizeResponses = (responses: unknown) => {
+  if (!Array.isArray(responses) || responses.length === 0) throw new Error('Record at least one response.')
+  return responses.map((row) => {
+    const item = (row || {}) as Record<string, unknown>
+    const claimId = requireId(item.claimId ?? item.claim_id, 'Visit')
+    const outcome = text(item.outcome)
+    if (outcome === 'approved') {
+      return { claim_id: claimId, outcome, approved_amount: money(item.approvedAmount ?? item.approved_amount, 'Approved amount') }
+    }
+    if (outcome === 'rejected') {
+      return { claim_id: claimId, outcome, reason: requireText(item.reason, 'Rejection reason') }
+    }
+    throw new Error('Each response must be approved or rejected.')
+  })
+}
+
+export const handleInsuranceAction = async (action: InsuranceAction, ctx: InsuranceContext) => {
+  if (!ACTIONS_OPEN_TO_ALL_STAFF.has(action)) {
+    ctx.requireClaimsAccess('Only claims staff can manage insurers and insurance billing.')
+  }
+
+  switch (action) {
+    case 'get_insurance_providers':
+      return { providers: await getProviders(ctx) }
+    case 'save_insurance_provider':
+      return await saveProvider(ctx)
+    case 'save_insurance_provider_prices':
+      return await savePrices(ctx)
+    case 'delete_insurance_provider_price':
+      return await deletePrice(ctx)
+    case 'get_insurance_billing_workspace':
+      return await getWorkspace(ctx)
+    case 'create_insurance_bill':
+      return await createBill(ctx)
+    case 'add_claims_to_insurance_bill': {
+      const claimIds = idList(ctx.payload.claimIds, 'Visit')
+      if (!claimIds?.length) throw new Error('Choose the visits to add.')
+      return await rpc(ctx, 'add_claims_to_insurance_bill', { p_bill: requireId(ctx.payload.billId, 'Bill'), p_claim_ids: claimIds })
+    }
+    case 'remove_claim_from_insurance_bill':
+      return await rpc(ctx, 'remove_claim_from_insurance_bill', {
+        p_bill: requireId(ctx.payload.billId, 'Bill'),
+        p_claim: requireId(ctx.payload.claimId, 'Visit'),
+      })
+    case 'delete_insurance_bill':
+      return await rpc(ctx, 'delete_insurance_bill', { p_bill: requireId(ctx.payload.billId, 'Bill') })
+    case 'submit_insurance_bill': {
+      const method = text(ctx.payload.method)
+      if (!SUBMISSION_METHODS.has(method)) throw new Error('Choose how the bill was sent to the insurer.')
+      return await rpc(ctx, 'submit_insurance_bill', {
+        p_bill: requireId(ctx.payload.billId, 'Bill'),
+        p_method: method,
+        p_reference: text(ctx.payload.reference) || null,
+        p_submitted_on: optionalDate(ctx.payload.submittedOn, 'Submission date'),
+      })
+    }
+    case 'record_insurance_bill_response':
+      return await rpc(ctx, 'record_insurance_bill_response', {
+        p_bill: requireId(ctx.payload.billId, 'Bill'),
+        p_responses: normalizeResponses(ctx.payload.responses),
+      })
+    case 'record_insurance_bill_payment': {
+      const method = text(ctx.payload.method) || 'bank_transfer'
+      if (!PAYMENT_METHODS.has(method)) throw new Error('Choose how the insurer paid.')
+      return await rpc(ctx, 'record_insurance_bill_payment', {
+        p_bill: requireId(ctx.payload.billId, 'Bill'),
+        p_amount: money(ctx.payload.amount, 'Payment amount'),
+        p_payment_date: requireDate(ctx.payload.paymentDate, 'Payment date'),
+        p_method: method,
+        p_reference: text(ctx.payload.reference) || null,
+        p_notes: text(ctx.payload.notes) || null,
+      })
+    }
+  }
+}
+
+/** Claim edits and insurer outcomes must follow the billing stages. */
+export const assertClaimEditable = (claim: { claim_status?: string; billing_stage?: string | null }, billStatus?: string | null) => {
+  if (claim.claim_status !== 'pending') throw new Error('Only claims waiting for the insurer\'s decision can be corrected.')
+  if (claim.billing_stage === 'submitted') {
+    throw new Error('This claim has been submitted to the insurer and can no longer be changed.')
+  }
+  if (claim.billing_stage === 'on_bill' && billStatus && billStatus !== 'draft') {
+    throw new Error('This claim is on a submitted bill and can no longer be changed.')
+  }
+}
+
+export const assertClaimDecidable = (claim: { billing_stage?: string | null; total_amount?: unknown }, nextStatus: string, approvalAmount?: unknown) => {
+  if (claim.billing_stage !== 'submitted') {
+    throw new Error('Bill and submit this claim to the insurer before recording its decision.')
+  }
+  if (nextStatus === 'approved') {
+    const amount = money(approvalAmount, 'Approved amount')
+    if (amount > Number(claim.total_amount || 0) + 0.004) throw new Error('The approved amount cannot be more than the amount claimed.')
+    return amount
+  }
+  return null
+}

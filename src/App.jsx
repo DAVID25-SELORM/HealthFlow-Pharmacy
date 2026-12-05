@@ -30,6 +30,8 @@ const Inventory = lazy(() => loadRouteModule('/inventory'))
 const Sales = lazy(() => loadRouteModule('/sales'))
 const Patients = lazy(() => loadRouteModule('/patients'))
 const Claims = lazy(() => loadRouteModule('/claims'))
+const InsuranceBilling = lazy(() => loadRouteModule('/insurance-billing'))
+const Insurers = lazy(() => loadRouteModule('/insurers'))
 const Reports = lazy(() => loadRouteModule('/reports'))
 const Accounting = lazy(() => loadRouteModule('/accounting'))
 const Settings = lazy(() => loadRouteModule('/settings'))
@@ -140,6 +142,22 @@ function App() {
               element={
                 <RoleRoute allowedRoles={CLAIMS_ROLES} allow={canManageClaims} featureAllowed={!isChemicalShop && canUseClaims}>
                   <Claims />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="insurance-billing"
+              element={
+                <RoleRoute allowedRoles={CLAIMS_ROLES} allow={canManageClaims} featureAllowed={!isChemicalShop && canUseClaims}>
+                  <InsuranceBilling />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="insurers"
+              element={
+                <RoleRoute allowedRoles={CLAIMS_ROLES} allow={canManageClaims} featureAllowed={!isChemicalShop && canUseClaims}>
+                  <Insurers />
                 </RoleRoute>
               }
             />

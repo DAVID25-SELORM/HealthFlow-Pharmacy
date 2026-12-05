@@ -114,6 +114,12 @@ import {
 } from '../utils/nhisCatalogueOnlyTill'
 import { calculatePrivateInsuranceSettlement, reconcilePrivateInsuranceInputs } from '../utils/privateInsuranceSettlement'
 import {
+  buildPrivateInsuranceClaimItems,
+  calculatePrivateInsuranceCover,
+  findInsurerConfig,
+} from '../utils/privateInsurancePricing'
+import { getInsuranceProviders } from '../services/insuranceService'
+import {
   calculateNhisSplitSettlement,
   getNhisCashChange,
   getNhisSettlementImbalance,
@@ -281,6 +287,9 @@ const Sales = () => {
   const [insuranceCoverage, setInsuranceCoverage] = useState('')
   // Which linked Private Insurance box the cashier is typing in ('cover' | 'topup' | ''): that box is never rewritten.
   const insuranceEditedFieldRef = useRef('')
+  // The insurer whose prices and per-visit limit last set the cover; a different insurer starts from its own cover.
+  const insuranceDefaultInsurerRef = useRef(null)
+  const [insuranceProviders, setInsuranceProviders] = useState([])
   const [patientTopUp, setPatientTopUp] = useState('')
   const [patientTopUpMethod, setPatientTopUpMethod] = useState('cash')
   const [nhiaDiagnosis, setNhiaDiagnosis] = useState('')
@@ -1587,13 +1596,18 @@ const Sales = () => {
       .filter(Boolean)
       .join('\n')
 
+  // Private Insurance claim lines carry the insurer's agreed unit price where the pharmacy has one (otherwise the
+  // selling price), scaled to the cover agreed at the till (per-visit limit, discount or a cashier adjustment).
   const buildInsuranceClaimItems = (soldItems, coverage, total) => {
-    const grossTotal = soldItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
-    const netScale = grossTotal > 0 ? total / grossTotal : 0
-    const scale = total > 0 ? coverage / total : 0
-    return soldItems.map((item) => ({
-      ...item,
-      price: item.price * netScale * Math.min(scale, 1),
+    const cover = calculatePrivateInsuranceCover({
+      items: soldItems,
+      billTotal: total,
+      insurer: findInsurerConfig(insuranceProviders, selectedPatientForSale?.insurance_provider),
+    })
+    const priced = buildPrivateInsuranceClaimItems(cover, coverage)
+    return priced.map((line, index) => ({
+      ...soldItems.filter((item) => Number(item.quantity) > 0)[index],
+      price: line.price,
     }))
   }
 
@@ -1612,6 +1626,9 @@ const Sales = () => {
     }
 
     const claimItems = buildInsuranceClaimItems(soldItems, coverage, total)
+    const insurerConfig = findInsurerConfig(insuranceProviders, selectedPatientForSale?.insurance_provider)
+    const pricedCover = calculatePrivateInsuranceCover({ items: soldItems, billTotal: total, insurer: insurerConfig })
+    const insurerPricedLines = pricedCover.lines.filter((line) => line.usesInsurerPrice)
     return {
       patientId: selectedPatientForSale.id,
       patientName: selectedPatientForSale.full_name,
@@ -1622,8 +1639,17 @@ const Sales = () => {
         saleNumber
           ? `Auto-created from POS sale ${saleNumber}.`
           : 'Auto-created from local branch POS sale.',
-        coverage < total - 0.01
-          ? 'Claim item values were prorated to match the insurance-covered amount.'
+        insurerPricedLines.length
+          ? `Insurer prices used for: ${insurerPricedLines.map((line) => `${line.name} (GHS ${line.insurerUnitPrice.toFixed(2)})`).join(', ')}.`
+          : null,
+        pricedCover.priceGapTotal > 0
+          ? `Patient paid the GHS ${pricedCover.priceGapTotal.toFixed(2)} difference between selling and insurer prices.`
+          : null,
+        insurerConfig && pricedCover.limitApplied
+          ? `Per-visit limit GHS ${pricedCover.perVisitLimit.toFixed(2)} applied; GHS ${pricedCover.amountOverLimit.toFixed(2)} moved to the patient.`
+          : null,
+        Math.abs(coverage - (insurerConfig ? pricedCover.insuranceCover : total)) > 0.01
+          ? 'Claim item values were scaled to match the insurance cover agreed at the till.'
           : null,
         `Sale total: GHS ${total.toFixed(2)}`,
         `Insurance covered: GHS ${coverage.toFixed(2)}`,
@@ -2767,6 +2793,17 @@ const Sales = () => {
     normalTotal: total,
     insuranceCover: Number.parseFloat(insuranceCoverage) || 0,
   })
+  // Private Insurance: the insurer's agreed prices and per-visit limit, when the pharmacy has set this insurer up.
+  const privateInsurer = paymentMethod === 'insurance'
+    ? findInsurerConfig(insuranceProviders, selectedPatientForSale?.insurance_provider)
+    : null
+  const privateInsuranceCover = paymentMethod === 'insurance'
+    ? calculatePrivateInsuranceCover({ items: cart, billTotal: total, insurer: privateInsurer })
+    : null
+  const privateInsuranceDefaultCover = privateInsurer && privateInsuranceCover ? privateInsuranceCover.insuranceCover : undefined
+  const privateInsuranceAdjusted = Boolean(
+    privateInsuranceCover && Math.abs((Number.parseFloat(insuranceCoverage) || 0) - privateInsuranceCover.insuranceCover) > 0.004
+  )
   const privateInsuranceTopUp = privateInsurance.patientTopUp
   const patientCashDue = isNhiaClaimSale
     ? nhisSettlement.patientDueAmount
@@ -2797,11 +2834,17 @@ const Sales = () => {
     }
 
     if (!isNhiaClaimSale) {
+      const insurerId = privateInsurer?.id || null
+      if (insuranceDefaultInsurerRef.current !== insurerId) {
+        insuranceDefaultInsurerRef.current = insurerId
+        insuranceEditedFieldRef.current = ''
+      }
       const next = reconcilePrivateInsuranceInputs({
         total,
         insuranceCover: insuranceCoverage,
         patientTopUp,
         edited: insuranceEditedFieldRef.current,
+        defaultCover: privateInsuranceDefaultCover,
       })
       if (insuranceCoverage !== next.insuranceCover) setInsuranceCoverage(next.insuranceCover)
       if (patientTopUp !== next.patientTopUp) setPatientTopUp(next.patientTopUp)
@@ -2830,8 +2873,19 @@ const Sales = () => {
     nhisSettlement.patientDueAmount,
     patientTopUp,
     paymentMethod,
+    privateInsuranceDefaultCover,
+    privateInsurer?.id,
     total,
   ])
+
+  useEffect(() => {
+    let active = true
+    // Read once per till session; the copy kept on this computer is used while the internet is down.
+    getInsuranceProviders({ organizationId: organization?.id || profile?.organization_id })
+      .then((result) => { if (active) setInsuranceProviders(result.providers || []) })
+      .catch(() => { if (active) setInsuranceProviders([]) })
+    return () => { active = false }
+  }, [organization?.id, profile?.organization_id])
 
   if (loading) {
     return (
@@ -3789,6 +3843,38 @@ const Sales = () => {
                       <strong>Insurance cover: GHS {privateInsurance.insuranceCover.toFixed(2)}</strong>
                       <span>Patient top-up: GHS {privateInsuranceTopUp.toFixed(2)}</span>
                       <strong>Patient due now: GHS {privateInsuranceTopUp.toFixed(2)}</strong>
+                      {privateInsuranceCover && selectedPatientForSale?.insurance_provider && (
+                        privateInsurer ? (
+                          <>
+                            {privateInsuranceCover.lines.some((line) => line.usesInsurerPrice) && (
+                              <span>
+                                {selectedPatientForSale.insurance_provider} price used for{' '}
+                                {privateInsuranceCover.lines.filter((line) => line.usesInsurerPrice).length} medicine(s)
+                                {privateInsuranceCover.priceGapTotal > 0
+                                  ? `: patient pays the GHS ${privateInsuranceCover.priceGapTotal.toFixed(2)} difference`
+                                  : ''}
+                              </span>
+                            )}
+                            {privateInsuranceCover.limitApplied && (
+                              <span>
+                                Per-visit limit GHS {privateInsuranceCover.perVisitLimit.toFixed(2)} reached: GHS{' '}
+                                {privateInsuranceCover.amountOverLimit.toFixed(2)} moved to the patient
+                              </span>
+                            )}
+                            {!privateInsuranceCover.limitApplied && !privateInsuranceCover.lines.some((line) => line.usesInsurerPrice) && (
+                              <span>
+                                {selectedPatientForSale.insurance_provider}: normal prices
+                                {privateInsuranceCover.perVisitLimit ? `, within its GHS ${privateInsuranceCover.perVisitLimit.toFixed(2)} visit limit` : ''}
+                              </span>
+                            )}
+                            {privateInsuranceAdjusted && (
+                              <span>Cover changed by hand (insurer-priced cover: GHS {privateInsuranceCover.insuranceCover.toFixed(2)})</span>
+                            )}
+                          </>
+                        ) : (
+                          <span>{selectedPatientForSale.insurance_provider} is not set up in Insurers: normal prices, no visit limit.</span>
+                        )
+                      )}
                     </div>
                   )}
                   <div className="cash-field cash-field-input">

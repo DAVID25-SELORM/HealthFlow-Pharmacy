@@ -3,6 +3,14 @@ import { resolveNehfamsCredentials } from '../_shared/nehfamsCredentials.ts'
 import { CccFailure, getCccPolicy, publicCccPolicy, inspectOtacToken, runCccRequest } from '../_shared/cccProvider.ts'
 import { resolveActivityLogPeriod } from '../_shared/activityLogPeriod.ts'
 import { isGhanaCardNumber } from '../_shared/ghanaCardNumber.ts'
+import {
+  INSURANCE_ACTIONS,
+  assertClaimDecidable,
+  assertClaimEditable,
+  handleInsuranceAction,
+  isInsuranceAction,
+  type InsuranceAction,
+} from '../_shared/insuranceBilling.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import {
@@ -223,6 +231,7 @@ const isChemicalShopOrganization = async (
 }
 
 type TierAccessAction =
+  | InsuranceAction
   | 'get_drugs'
   | 'get_claims'
   | 'get_claims_workspace'
@@ -301,6 +310,7 @@ const SUPPORTED_TIER_ACCESS_ACTIONS = [
   'get_activity_logs',
   'get_active_organizations',
   'provision_nhis_catalog',
+  ...INSURANCE_ACTIONS,
 ]
 
 const NHIA_CC_CODE_ACTIONS = new Set([
@@ -3234,7 +3244,7 @@ const updateClaim = async (
 
   const { data: existingClaim, error: existingClaimError } = await adminClient
     .from('claims')
-    .select('id, claim_number, claim_status')
+    .select('id, claim_number, claim_status, billing_stage, bill_id, insurance_bills (status)')
     .eq('id', claimId)
     .eq('organization_id', organizationId)
     .maybeSingle()
@@ -3247,9 +3257,8 @@ const updateClaim = async (
     throw new Error('Claim not found.')
   }
 
-  if (existingClaim.claim_status !== 'pending') {
-    throw new Error('Only pending claims can be edited before approval.')
-  }
+  const existingBill = existingClaim.insurance_bills as { status?: string } | null
+  assertClaimEditable(existingClaim, existingBill?.status || null)
 
   const patientName = assertRequiredText(claimData.patientName, 'Patient name')
   const insuranceProvider = assertRequiredText(claimData.insuranceProvider, 'Insurance provider')
@@ -3334,7 +3343,7 @@ const updateClaimStatus = async (
 
   const { data: existingClaim, error: existingClaimError } = await adminClient
     .from('claims')
-    .select('id')
+    .select('id, billing_stage, bill_id, total_amount')
     .eq('id', claimId)
     .eq('organization_id', organizationId)
     .maybeSingle()
@@ -3347,6 +3356,35 @@ const updateClaimStatus = async (
     throw new Error('Claim not found.')
   }
 
+  const approvedAmount = assertClaimDecidable(existingClaim, nextStatus, payload.approvalAmount)
+
+  // A claim on a bill is decided through the bill, which also protects payments already recorded against it.
+  if (existingClaim.bill_id) {
+    const { error: responseError } = await adminClient.rpc('record_insurance_bill_response', {
+      p_org: organizationId,
+      p_actor: requesterProfile.id,
+      p_bill: existingClaim.bill_id,
+      p_responses: [
+        nextStatus === 'approved'
+          ? { claim_id: claimId, outcome: 'approved', approved_amount: approvedAmount }
+          : { claim_id: claimId, outcome: 'rejected', reason: assertRequiredText(payload.rejectionReason, 'Rejection reason') },
+      ],
+    })
+    if (responseError) {
+      throw new Error(responseError.message || 'Unable to record the insurer\'s decision.')
+    }
+    const { data: decided, error: decidedError } = await adminClient
+      .from('claims')
+      .select()
+      .eq('id', claimId)
+      .eq('organization_id', organizationId)
+      .single()
+    if (decidedError) {
+      throw decidedError
+    }
+    return decided
+  }
+
   const updatePayload: Record<string, string | number> = {
     claim_status: nextStatus,
     processed_at: new Date().toISOString(),
@@ -3354,7 +3392,7 @@ const updateClaimStatus = async (
   }
 
   if (nextStatus === 'approved') {
-    updatePayload.approval_amount = parseNonNegativeNumber(payload.approvalAmount, 'Approval amount')
+    updatePayload.approval_amount = approvedAmount as number
   }
 
   if (nextStatus === 'rejected') {
@@ -6568,6 +6606,17 @@ Deno.serve(async (request) => {
         page: payload.page,
         pageSize: payload.pageSize || payload.page_size,
         searchTerm: payload.searchTerm || payload.search_term,
+      }))
+    }
+
+    if (isInsuranceAction(action)) {
+      await requireTierFeature(adminClient, organizationId, 'claims')
+      return json(await handleInsuranceAction(action, {
+        client: adminClient,
+        requesterId: requesterProfile.id,
+        organizationId,
+        payload,
+        requireClaimsAccess: (message: string) => requireClaimsAccess(requesterProfile, message),
       }))
     }
 

@@ -1,0 +1,357 @@
+.insurance-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.insurance-page .page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.insurance-page .page-header p {
+  color: var(--gray-600);
+  margin: 4px 0 0;
+}
+
+.insurance-page .header-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.insurance-alert {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.insurance-note {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--gray-50);
+  color: var(--gray-700);
+  border: 1px solid var(--gray-200);
+  font-size: 0.9rem;
+}
+
+.insurance-note.warning {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.insurance-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--gray-200);
+}
+
+.insurance-tabs button {
+  border: none;
+  background: transparent;
+  padding: 10px 14px;
+  font-weight: 600;
+  color: var(--gray-600);
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.insurance-tabs button.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.insurance-tabs .count {
+  background: var(--gray-100);
+  color: var(--gray-700);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.8rem;
+}
+
+.insurance-filters {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.insurance-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--gray-600);
+}
+
+.insurance-filters input,
+.insurance-filters select,
+.insurance-form input,
+.insurance-form select,
+.insurance-form textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  background: var(--white);
+}
+
+.insurance-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-3);
+}
+
+.insurance-card {
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  background: var(--white);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.insurance-card h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.insurance-card .figure {
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.insurance-card .muted,
+.insurance-page .muted {
+  color: var(--gray-500);
+  font-size: 0.85rem;
+}
+
+.insurance-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+}
+
+.insurance-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.insurance-table th,
+.insurance-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--gray-100);
+  text-align: left;
+  vertical-align: top;
+}
+
+.insurance-table th {
+  background: var(--gray-50);
+  font-weight: 600;
+  color: var(--gray-700);
+  white-space: nowrap;
+}
+
+.insurance-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.insurance-table tfoot td {
+  font-weight: 700;
+  background: var(--gray-50);
+}
+
+.insurance-table .lines {
+  color: var(--gray-600);
+  font-size: 0.82rem;
+  margin-top: 2px;
+}
+
+.insurance-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--gray-100);
+  color: var(--gray-700);
+  white-space: nowrap;
+}
+
+.insurance-badge.draft { background: #eef2ff; color: #3730a3; }
+.insurance-badge.awaiting_response,
+.insurance-badge.partly_responded { background: #fffbeb; color: #92400e; }
+.insurance-badge.awaiting_payment,
+.insurance-badge.partly_paid { background: #eff6ff; color: #1e40af; }
+.insurance-badge.closed,
+.insurance-badge.approved { background: #ecfdf5; color: #065f46; }
+.insurance-badge.rejected { background: #fef2f2; color: #991b1b; }
+.insurance-badge.inactive { background: var(--gray-100); color: var(--gray-500); }
+
+.insurance-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.insurance-empty {
+  padding: 32px;
+  text-align: center;
+  color: var(--gray-500);
+}
+
+.insurance-split {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) 1fr;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.insurance-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  overflow: hidden;
+}
+
+.insurance-list button {
+  text-align: left;
+  border: none;
+  border-bottom: 1px solid var(--gray-100);
+  background: transparent;
+  padding: 12px 14px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.insurance-list button.active {
+  background: var(--primary-light, #eef2ff);
+}
+
+.insurance-panel {
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.insurance-panel h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.insurance-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+
+.insurance-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--gray-600);
+}
+
+.insurance-form .wide {
+  grid-column: 1 / -1;
+}
+
+.insurance-form .check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.insurance-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.insurance-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--space-2);
+}
+
+.insurance-summary-grid div {
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+}
+
+.insurance-summary-grid span {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--gray-500);
+}
+
+.insurance-summary-grid strong {
+  font-size: 1.05rem;
+}
+
+.insurance-portal-text {
+  width: 100%;
+  min-height: 220px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  white-space: pre;
+}
+
+.insurance-page .modal-content.wide {
+  max-width: min(1100px, 96vw);
+  width: 96vw;
+}
+
+.till-insurance-breakdown {
+  border: 1px dashed var(--gray-300);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--gray-50);
+}
+
+.till-insurance-breakdown .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.till-insurance-breakdown .warn {
+  color: #92400e;
+}
+
+@media (max-width: 900px) {
+  .insurance-split {
+    grid-template-columns: 1fr;
+  }
+}

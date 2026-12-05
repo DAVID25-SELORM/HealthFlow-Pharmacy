@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Download, Eye, CheckCircle2, XCircle, Search, Pencil } from 'lucide-react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { dispatchHealthflowDataChanged } from '../lib/appEvents'
 import {
   approveClaim,
@@ -14,8 +14,10 @@ import { useNotification } from '../context/NotificationContext'
 import { useTenant } from '../context/TenantContext'
 import { formatAppDate, formatAppDateKey } from '../utils/date'
 import { getInsuranceProviderOptions } from '../utils/insuranceProviders'
+import { useConfiguredInsurerNames } from '../hooks/useConfiguredInsurerNames'
 import { CLAIMS_ROLES, hasRole } from '../utils/roles'
 import { confirmAction } from '../utils/actionConfirmation'
+import { requestAppPrompt } from '../utils/appDialog'
 import UpgradeGate from '../components/UpgradeGate'
 import './Claims.css'
 
@@ -66,6 +68,16 @@ const getPatientInsuranceProvider = (patient) => {
   return ''
 }
 
+// Where a private insurance claim is in billing: waiting to be billed, on a draft bill, or sent to the insurer.
+const BILLING_STAGE_LABELS = {
+  to_bill: 'To bill',
+  on_bill: 'On a draft bill',
+  submitted: 'Submitted to insurer',
+}
+
+const canCorrectClaim = (claim) => claim.claim_status === 'pending' && claim.billing_stage !== 'submitted'
+const canDecideClaim = (claim) => claim.claim_status === 'pending' && claim.billing_stage === 'submitted'
+
 const getPatientInsuranceId = (patient) =>
   patient?.insurance_id ||
   patient?.insuranceId ||
@@ -77,6 +89,7 @@ const Claims = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const { user, role, profile, branch, canManageClaims } = useAuth()
   const { notify } = useNotification()
+  const configuredInsurerNames = useConfiguredInsurerNames()
   const { canUseClaims, tierLimits } = useTenant()
   const canProcess = canManageClaims || hasRole(role, CLAIMS_ROLES)
 
@@ -369,20 +382,29 @@ const Claims = () => {
   }
 
   const handleApprove = async (claim) => {
-    if (!(await confirmAction({
-      title: 'Approve this insurance claim?',
+    const amountText = await requestAppPrompt({
+      title: "Record the insurer's approval",
+      label: 'Amount approved by the insurer (GHS)',
+      defaultValue: Number(claim.total_amount || 0).toFixed(2),
+      required: true,
       details: [
         { label: 'Claim', value: claim.claim_number },
         { label: 'Patient', value: claim.patient_name },
         { label: 'Provider', value: claim.insurance_provider },
-        { label: 'Amount', value: `GHS ${Number(claim.total_amount || 0).toFixed(2)}` },
+        { label: 'Amount claimed', value: `GHS ${Number(claim.total_amount || 0).toFixed(2)}` },
       ],
-      warning: 'Approval changes the claim status and makes it available for receivables processing.',
-      confirmText: 'approve this claim',
-    }))) return
+      warning: 'Enter a lower amount if the insurer approved only part of the claim. Approval makes it available for receivables processing.',
+      confirmText: 'Approve',
+    })
+    if (amountText === null) return
+    const approvedAmount = Number.parseFloat(String(amountText).replace(/,/g, ''))
+    if (!Number.isFinite(approvedAmount) || approvedAmount <= 0 || approvedAmount > Number(claim.total_amount || 0) + 0.004) {
+      setError('Enter an approved amount more than 0 and not more than the amount claimed.')
+      return
+    }
     try {
-      await approveClaim(claim.id, claim.total_amount)
-      notify(`Claim ${claim.claim_number} approved.`, 'success')
+      await approveClaim(claim.id, approvedAmount)
+      notify(`Claim ${claim.claim_number} approved for GHS ${approvedAmount.toFixed(2)}.`, 'success')
       await loadClaims()
       dispatchHealthflowDataChanged()
     } catch (actionError) {
@@ -517,7 +539,10 @@ const Claims = () => {
       <div className="page-header">
         <div>
           <h1>Insurance Claims</h1>
-          <p>Manage and track insurance claims submissions</p>
+          <p>
+            Every insurance claim and the insurer&apos;s decision. Private insurance visits are billed and submitted from{' '}
+            <Link to="/insurance-billing">Insurance Billing</Link>.
+          </p>
         </div>
         <button className="btn btn-primary" onClick={openNewClaimModal}>
           <Plus size={20} />
@@ -607,6 +632,13 @@ const Claims = () => {
                     <span className={`status-badge ${getStatusClass(claim.claim_status)}`}>
                       {claim.claim_status}
                     </span>
+                    {claim.claim_status === 'pending' && BILLING_STAGE_LABELS[claim.billing_stage] && (
+                      <span className="claim-insurance-id">{BILLING_STAGE_LABELS[claim.billing_stage]}</span>
+                    )}
+                    {claim.claim_status === 'approved' && claim.approval_amount != null &&
+                      Number(claim.approval_amount) < Number(claim.total_amount) - 0.004 && (
+                      <span className="claim-insurance-id">Approved GHS {Number(claim.approval_amount).toFixed(2)}</span>
+                    )}
                   </td>
                   <td>
                     <div className="action-buttons">
@@ -628,16 +660,18 @@ const Claims = () => {
                       >
                         <Download size={16} />
                       </button>
-                      {canProcess && claim.claim_status === 'pending' && (
+                      {canProcess && canCorrectClaim(claim) && (
+                        <button
+                          type="button"
+                          className="icon-btn edit"
+                          title="Edit corrections"
+                          onClick={() => openEditClaimModal(claim)}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                      )}
+                      {canProcess && canDecideClaim(claim) && (
                         <>
-                          <button
-                            type="button"
-                            className="icon-btn edit"
-                            title="Edit corrections"
-                            onClick={() => openEditClaimModal(claim)}
-                          >
-                            <Pencil size={16} />
-                          </button>
                           <button
                             type="button"
                             className="icon-btn success"
@@ -763,7 +797,7 @@ const Claims = () => {
                     }
                   >
                     <option value="">Select insurance provider</option>
-                    {getInsuranceProviderOptions(formData.insuranceProvider).map((provider) => (
+                    {getInsuranceProviderOptions(formData.insuranceProvider, configuredInsurerNames).map((provider) => (
                       <option key={provider} value={provider}>
                         {provider}
                       </option>

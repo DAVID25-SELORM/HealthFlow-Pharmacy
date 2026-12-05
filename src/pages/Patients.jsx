@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext'
 import { useNotification } from '../context/NotificationContext'
 import { formatAppDate, formatAppDateTime } from '../utils/date'
 import { getInsuranceProviderOptions } from '../utils/insuranceProviders'
+import { useConfiguredInsurerNames } from '../hooks/useConfiguredInsurerNames'
 import { normalizeNhiaMemberNumber } from '../utils/nhiaMemberNumber'
 import { logPerformance } from '../utils/performance'
 import './Patients.css'
@@ -147,6 +148,7 @@ const getPatientInitials = (patient = {}) => {
 const Patients = () => {
   const { branch, organization, role, user, canManagePatients } = useAuth()
   const { notify } = useNotification()
+  const configuredInsurerNames = useConfiguredInsurerNames()
   const organizationId = organization?.id || organization?.organization_id || ''
   const [patients, setPatients] = useState([])
   const [patientsTotal, setPatientsTotal] = useState(0)
@@ -665,7 +667,7 @@ const Patients = () => {
                     }
                   >
                     <option value="">Select insurance provider</option>
-                    {getInsuranceProviderOptions(formData.insuranceProvider).map((provider) => (
+                    {getInsuranceProviderOptions(formData.insuranceProvider, configuredInsurerNames).map((provider) => (
                       <option key={provider} value={provider}>
                         {provider}
                       </option>

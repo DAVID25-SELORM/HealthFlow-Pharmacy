@@ -1,0 +1,135 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  INSURANCE_ACTIONS,
+  assertClaimDecidable,
+  assertClaimEditable,
+  handleInsuranceAction,
+  normalizePriceRows,
+  normalizeResponses,
+} from '../../supabase/functions/_shared/insuranceBilling.ts'
+
+const ORG = '00000000-0000-0000-0000-0000000000a1'
+const USER = '00000000-0000-0000-0000-0000000000b1'
+const BILL = '00000000-0000-0000-0000-0000000000e1'
+const CLAIM = '00000000-0000-0000-0000-0000000000c1'
+
+const makeContext = (payload = {}, { allowed = true, rpcResult = { data: { ok: true }, error: null } } = {}) => {
+  const rpc = vi.fn(async () => rpcResult)
+  const requireClaimsAccess = vi.fn((message) => {
+    if (!allowed) throw new Error(message)
+  })
+  return {
+    ctx: { client: { rpc, from: vi.fn() }, requesterId: USER, organizationId: ORG, payload, requireClaimsAccess },
+    rpc,
+    requireClaimsAccess,
+  }
+}
+
+describe('insurance billing server actions', () => {
+  it('lets every staff member read the insurer setup but keeps billing to claims staff', async () => {
+    const { ctx, requireClaimsAccess } = makeContext({}, { allowed: false })
+    const query = { select: () => query, eq: () => query, order: async () => ({ data: [], error: null }) }
+    ctx.client.from = () => query
+    await expect(handleInsuranceAction('get_insurance_providers', ctx)).resolves.toEqual({ providers: [] })
+    expect(requireClaimsAccess).not.toHaveBeenCalled()
+
+    for (const action of INSURANCE_ACTIONS.filter((name) => name !== 'get_insurance_providers')) {
+      await expect(handleInsuranceAction(action, ctx)).rejects.toThrow(/Only claims staff/)
+    }
+  })
+
+  it('creates a bill through the database step with the facility and person attached', async () => {
+    const { ctx, rpc } = makeContext({
+      insuranceProvider: ' GLICO Healthcare ', periodStart: '2026-11-01', periodEnd: '2026-11-30', claimIds: [CLAIM, CLAIM],
+    })
+    await handleInsuranceAction('create_insurance_bill', ctx)
+    expect(rpc).toHaveBeenCalledWith('create_insurance_bill', {
+      p_org: ORG, p_actor: USER, p_provider: 'GLICO Healthcare', p_period_start: '2026-11-01', p_period_end: '2026-11-30',
+      p_claim_ids: [CLAIM], p_branch: null, p_notes: null,
+    })
+  })
+
+  it('checks the period and ids before reaching the database', async () => {
+    const { ctx, rpc } = makeContext({ insuranceProvider: 'A', periodStart: '2026-11-30', periodEnd: '2026-11-01' })
+    await expect(handleInsuranceAction('create_insurance_bill', ctx)).rejects.toThrow(/on or after/)
+    ctx.payload = { insuranceProvider: 'A', periodStart: '2026-11-01', periodEnd: '2026-11-30', claimIds: ['not-an-id'] }
+    await expect(handleInsuranceAction('create_insurance_bill', ctx)).rejects.toThrow(/not valid/)
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('passes the database message back when a step is refused', async () => {
+    const { ctx } = makeContext({ billId: BILL, method: 'email' }, {
+      rpcResult: { data: null, error: { message: 'This bill has already been submitted.' } },
+    })
+    await expect(handleInsuranceAction('submit_insurance_bill', ctx)).rejects.toThrow('This bill has already been submitted.')
+  })
+
+  it('only accepts known submission and payment methods', async () => {
+    const { ctx, rpc } = makeContext({ billId: BILL, method: 'fax' })
+    await expect(handleInsuranceAction('submit_insurance_bill', ctx)).rejects.toThrow(/how the bill was sent/)
+    ctx.payload = { billId: BILL, amount: 100, paymentDate: '2026-12-01', method: 'barter' }
+    await expect(handleInsuranceAction('record_insurance_bill_payment', ctx)).rejects.toThrow(/how the insurer paid/)
+    ctx.payload = { billId: BILL, amount: '120.555', paymentDate: '2026-12-01', reference: ' TRX ' }
+    await handleInsuranceAction('record_insurance_bill_payment', ctx)
+    expect(rpc).toHaveBeenLastCalledWith('record_insurance_bill_payment', expect.objectContaining({
+      p_amount: 120.56, p_method: 'bank_transfer', p_reference: 'TRX', p_payment_date: '2026-12-01',
+    }))
+  })
+
+  it('refuses to set up NHIS as a private insurer', async () => {
+    const { ctx } = makeContext({ provider: { name: 'nhis' } })
+    await expect(handleInsuranceAction('save_insurance_provider', ctx)).rejects.toThrow(/NHIS module/)
+  })
+})
+
+describe('insurance billing input rules', () => {
+  it('cleans an imported price list and keeps the last price for a repeated medicine', () => {
+    expect(normalizePriceRows([
+      { medicineName: 'Amoxicillin 500mg', price: '35' },
+      { name: ' amoxicillin  500mg ', price: 30.333 },
+      { medicine_name: 'Paracetamol', price: 0, drugId: 'bad-id' },
+    ])).toEqual([
+      { medicine_name: 'amoxicillin  500mg', drug_id: null, price: 30.33 },
+      { medicine_name: 'Paracetamol', drug_id: null, price: 0 },
+    ])
+    expect(() => normalizePriceRows([])).toThrow(/at least one/)
+    expect(() => normalizePriceRows([{ name: '', price: 1 }])).toThrow(/Row 1/)
+    expect(() => normalizePriceRows([{ name: 'X', price: -1 }])).toThrow(/0 or more/)
+  })
+
+  it('requires an amount for approvals and a reason for rejections', () => {
+    expect(normalizeResponses([{ claimId: CLAIM, outcome: 'approved', approvedAmount: 50 }]))
+      .toEqual([{ claim_id: CLAIM, outcome: 'approved', approved_amount: 50 }])
+    expect(() => normalizeResponses([{ claimId: CLAIM, outcome: 'approved', approvedAmount: 0 }])).toThrow(/more than 0/)
+    expect(() => normalizeResponses([{ claimId: CLAIM, outcome: 'rejected' }])).toThrow(/reason/)
+    expect(() => normalizeResponses([{ claimId: CLAIM, outcome: 'maybe' }])).toThrow(/approved or rejected/)
+  })
+
+  it('stops corrections once a claim has gone to the insurer', () => {
+    expect(() => assertClaimEditable({ claim_status: 'pending', billing_stage: 'to_bill' })).not.toThrow()
+    expect(() => assertClaimEditable({ claim_status: 'pending', billing_stage: 'on_bill' }, 'draft')).not.toThrow()
+    expect(() => assertClaimEditable({ claim_status: 'pending', billing_stage: 'submitted' })).toThrow(/submitted/)
+    expect(() => assertClaimEditable({ claim_status: 'approved', billing_stage: 'to_bill' })).toThrow(/waiting/)
+  })
+
+  it('records an insurer decision only after the claim has been submitted', () => {
+    expect(() => assertClaimDecidable({ billing_stage: 'to_bill', total_amount: 50 }, 'approved', 50)).toThrow(/Bill and submit/)
+    expect(assertClaimDecidable({ billing_stage: 'submitted', total_amount: 50 }, 'approved', 45)).toBe(45)
+    expect(() => assertClaimDecidable({ billing_stage: 'submitted', total_amount: 50 }, 'approved', 60)).toThrow(/more than the amount claimed/)
+    expect(assertClaimDecidable({ billing_stage: 'submitted', total_amount: 50 }, 'rejected')).toBeNull()
+  })
+})
+
+describe('tier-access wiring', () => {
+  it('routes the insurance actions through the claims feature gate', async () => {
+    const source = await fs.readFile(path.resolve('supabase/functions/tier-access/index.ts'), 'utf8')
+    const dispatch = source.indexOf('if (isInsuranceAction(action)) {')
+    expect(dispatch).toBeGreaterThan(-1)
+    expect(source.slice(dispatch, dispatch + 200)).toContain("requireTierFeature(adminClient, organizationId, 'claims')")
+    expect(source).toContain('...INSURANCE_ACTIONS,')
+    expect(source).toContain('assertClaimEditable(existingClaim')
+    expect(source).toContain('assertClaimDecidable(existingClaim, nextStatus')
+  })
+})
