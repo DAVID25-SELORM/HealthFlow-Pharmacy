@@ -41,7 +41,7 @@
   align-items: center;
   flex: 1;
   max-width: 500px;
-  min-width: 0;
+  min-width: 15rem;
 }
 
 .topbar-search-icon {
@@ -92,6 +92,7 @@
   padding: 0.45rem 0.8rem;
   cursor: pointer;
   min-height: 0;
+  white-space: nowrap;
 }
 
 .topbar-actions {
@@ -333,6 +334,32 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 200px;
+}
+
+/* Narrower computer screens (or zoomed-in browsers): keep the search usable by
+   showing the status badges as icons only (their titles still explain them) and
+   dropping the clock, which the computer's own clock already shows. */
+@media (max-width: 1440px) {
+  .topbar {
+    padding: 0 1.25rem;
+  }
+
+  .topbar-live-time {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 0.85rem;
+  }
+
+  .system-health-topbar-badge span,
+  .connection-status-label {
+    display: none;
+  }
+
+  .user-info {
+    max-width: 150px;
+  }
 }
 
 @media (max-width: 1024px) {

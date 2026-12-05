@@ -63,8 +63,10 @@ fast.
 
 ### Private insurance: insurers, billing and payments
 
-**Set up insurers (Claims > Insurers).** Add each private insurer that has a per-visit limit or its own medicine
-prices. For each one you can enter a **per-visit limit** and an **agreed price list**: type prices one at a time, or
+**Set up insurers (Claims > Insurers).** The page lists HealthFlow's standard insurers and any you have added; use
+*Find an insurer* to search. An insurer marked *Not set up* is covered at normal prices with no limit: click it and
+press *Set up* to give it a limit or prices (its name is filled in for you). Click a set-up insurer and press
+*Edit insurer* to change its limit. Use *Add insurer* only for an insurer that is not on the list. For each one you can enter a **per-visit limit** and an **agreed price list**: type prices one at a time, or
 **Import from Excel or CSV** (columns headed *Medicine* and *Price*; *Download template* gives an example). Choose
 *Add to the current list* or *Replace the whole list*. Insurers you do not set up are covered at normal prices with
 no limit. An insurer's name cannot be changed after it is added, because patients and claims use it; switch an old
