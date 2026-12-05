@@ -23,6 +23,8 @@ import { confirmAction } from '../utils/actionConfirmation'
 import './InsuranceBilling.css'
 
 const blankProviderForm = { id: '', name: '', perVisitLimit: '', isActive: true, notes: '' }
+const STANDARD_INSURERS = INSURANCE_PROVIDERS.filter((name) => name !== 'NHIS')
+const knownInsurerId = (name) => `standard:${normalizeMedicineKey(name)}`
 
 const readPriceFile = async (file) => {
   if (!file) throw new Error('Choose a file to import.')
@@ -51,6 +53,7 @@ const Insurers = () => {
   const [newPrice, setNewPrice] = useState({ medicineName: '', price: '' })
   const [medicineNames, setMedicineNames] = useState([])
   const [pendingImport, setPendingImport] = useState(null)
+  const [listSearch, setListSearch] = useState('')
   const fileInputRef = useRef(null)
 
   const load = async (keepSelection = true) => {
@@ -61,7 +64,7 @@ const Insurers = () => {
       setProviders(result.providers)
       setSelectedId((current) => {
         if (keepSelection && result.providers.some((provider) => provider.id === current)) return current
-        return result.providers[0]?.id || ''
+        return result.providers[0]?.id || knownInsurerId(STANDARD_INSURERS[0])
       })
       if (result.fromCache) setError('Showing the copy saved on this computer because HealthFlow Cloud could not be reached. Changes need the internet.')
     } catch (loadError) {
@@ -85,7 +88,21 @@ const Insurers = () => {
       .catch(() => setMedicineNames([]))
   }, [organization?.id])
 
-  const selected = providers.find((provider) => provider.id === selectedId) || null
+  // Every insurer the pharmacy can pick at the till: the ones set up here, then HealthFlow's standard list.
+  // A standard insurer that is not set up yet is shown so staff can set its limit or prices without retyping it.
+  const insurerList = useMemo(() => {
+    const setUp = new Set(providers.map((provider) => normalizeMedicineKey(provider.name)))
+    const known = STANDARD_INSURERS
+      .filter((name) => !setUp.has(normalizeMedicineKey(name)))
+      .map((name) => ({ id: knownInsurerId(name), name, notSetUp: true, prices: [] }))
+    return [...providers, ...known]
+  }, [providers])
+  const visibleInsurers = useMemo(() => {
+    const term = normalizeMedicineKey(listSearch)
+    return insurerList.filter((insurer) => !term || normalizeMedicineKey(insurer.name).includes(term))
+  }, [insurerList, listSearch])
+
+  const selected = insurerList.find((provider) => provider.id === selectedId) || null
   const prices = useMemo(() => {
     const term = normalizeMedicineKey(priceSearch)
     return [...(selected?.prices || [])]
@@ -95,10 +112,14 @@ const Insurers = () => {
 
   const suggestedNames = useMemo(() => {
     const existing = new Set(providers.map((provider) => normalizeMedicineKey(provider.name)))
-    return INSURANCE_PROVIDERS.filter((name) => name !== 'NHIS' && !existing.has(normalizeMedicineKey(name)))
+    return STANDARD_INSURERS.filter((name) => !existing.has(normalizeMedicineKey(name)))
   }, [providers])
 
   const openProviderForm = (provider = null) => {
+    if (provider?.notSetUp) {
+      setProviderForm({ ...blankProviderForm, name: provider.name })
+      return
+    }
     setProviderForm(provider
       ? {
           id: provider.id,
@@ -135,7 +156,7 @@ const Insurers = () => {
 
   const addPrice = async (event) => {
     event.preventDefault()
-    if (!selected) return
+    if (!selected || selected.notSetUp) return
     setSaving(true)
     setError('')
     try {
@@ -243,47 +264,68 @@ const Insurers = () => {
       <div className="insurance-note">
         At the till, the patient is billed the normal selling price. The insurer covers its agreed price where one is
         listed here, otherwise the normal price, and the patient pays any difference. If the insurer has a per-visit
-        limit, the insurer pays up to the limit and the patient pays the rest. Insurers not listed here are covered at
-        normal prices with no limit.
+        limit, the insurer pays up to the limit and the patient pays the rest. Insurers that are not set up are covered
+        at normal prices with no limit. Pick an insurer below to set its limit or prices.
       </div>
 
       {error && <div className="insurance-alert">{error}</div>}
 
       {loading ? (
         <div className="insurance-empty">Loading insurers…</div>
-      ) : providers.length === 0 ? (
-        <div className="insurance-panel">
-          <h2>No insurers set up yet</h2>
-          <p className="muted">Add the insurers that have a per-visit limit or their own medicine prices.</p>
-          <div>
-            <button className="btn btn-primary" type="button" onClick={() => openProviderForm()}>
-              <Plus size={18} /> Add insurer
-            </button>
-          </div>
-        </div>
       ) : (
         <div className="insurance-split">
-          <div className="insurance-list" role="list">
-            {providers.map((provider) => (
-              <button
-                key={provider.id}
-                type="button"
-                role="listitem"
-                className={provider.id === selectedId ? 'active' : ''}
-                onClick={() => setSelectedId(provider.id)}
-              >
-                <strong>{provider.name}</strong>
-                <span className="muted">
-                  {provider.per_visit_limit ? `Limit ${formatMoney(provider.per_visit_limit)} per visit` : 'No visit limit'}
-                  {' · '}
-                  {provider.prices?.length ? `${provider.prices.length} prices` : 'Normal prices'}
-                </span>
-                {provider.is_active === false && <span className="insurance-badge inactive">Switched off</span>}
-              </button>
-            ))}
+          <div className="insurance-list-column">
+            <label className="insurance-list-search">
+              <span className="sr-only">Find an insurer</span>
+              <Search size={15} aria-hidden="true" />
+              <input type="search" value={listSearch} onChange={(event) => setListSearch(event.target.value)} placeholder="Find an insurer" />
+            </label>
+            <div className="insurance-list" role="list">
+              {visibleInsurers.length === 0 && (
+                <p className="muted">No insurer matches. Use <strong>Add insurer</strong> to add it.</p>
+              )}
+              {visibleInsurers.map((provider) => (
+                <button
+                  key={provider.id}
+                  type="button"
+                  role="listitem"
+                  className={provider.id === selectedId ? 'active' : ''}
+                  onClick={() => setSelectedId(provider.id)}
+                >
+                  <strong>{provider.name}</strong>
+                  <span className="muted">
+                    {provider.notSetUp
+                      ? 'Not set up: normal prices, no limit'
+                      : (
+                        <>
+                          {provider.per_visit_limit ? `Limit ${formatMoney(provider.per_visit_limit)} per visit` : 'No visit limit'}
+                          {' · '}
+                          {provider.prices?.length ? `${provider.prices.length} prices` : 'Normal prices'}
+                        </>
+                      )}
+                  </span>
+                  {provider.is_active === false && <span className="insurance-badge inactive">Switched off</span>}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {selected && (
+          {selected?.notSetUp && (
+            <div className="insurance-panel">
+              <h2>{selected.name}</h2>
+              <p className="muted">
+                Not set up yet. At the till this insurer covers the normal selling price, with no per-visit limit.
+              </p>
+              <p>Set it up to give it a per-visit limit or its own medicine prices.</p>
+              <div>
+                <button className="btn btn-primary" type="button" onClick={() => openProviderForm(selected)}>
+                  <Pencil size={16} /> Set up {selected.name}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {selected && !selected.notSetUp && (
             <div className="insurance-panel">
               <div className="page-header">
                 <div>
@@ -448,7 +490,7 @@ const Insurers = () => {
         </div>
       )}
 
-      {pendingImport && selected && (
+      {pendingImport && selected && !selected.notSetUp && (
         <div className="modal-overlay" onClick={() => setPendingImport(null)}>
           <div className="modal-content" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
