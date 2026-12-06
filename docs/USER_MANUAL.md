@@ -182,13 +182,22 @@ facility-wide LAN access.
 - **Check for Updates** and **Download Update** update an already installed and
   connected local branch server/offline app.
 
-- Each user enrolls a separate 6–12 digit offline PIN.
-- Only a salted scrypt hash is stored on the facility branch server.
-- One facility PIN works from authorized computers connected to that facility
-  server; it is not a cloud password.
+- **Staff sign in offline with the same email and password they use online.**
+  Each time someone signs in online on a computer connected to the pharmacy's
+  branch server, the server remembers their password; there is nothing extra
+  for them to set up. A new staff member just signs in online once. If they
+  change their password, it updates the next time they sign in online.
+- Only a salted, slow scrypt hash is stored on the facility branch server,
+  never the password itself, and it is tied to that server.
+- An offline PIN (6–12 digits, set in Settings) is optional: it is a second way
+  in that works from any authorized computer on that server.
+- Creating new staff accounts still needs the internet.
+- An administrator can turn offline sign-in with passwords off for the whole
+  pharmacy (Settings > User Management > Offline sign-in with passwords).
 - Five failed attempts lock access for 15 minutes.
 - Every attempt is logged locally.
-- Administrators can enable, reset, or revoke offline access.
+- Administrators can enable, reset, or revoke offline access. Turning a person's
+  offline access off also removes their offline password.
 
 Facility-wide access requires trusted HTTPS. Default certificate paths are:
 

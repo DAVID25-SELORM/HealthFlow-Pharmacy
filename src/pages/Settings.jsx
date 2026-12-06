@@ -21,7 +21,9 @@ import {
   getSavedBranchToken,
   enrollBranchOfflinePin,
   listBranchOfflineAccess,
+  getBranchOfflinePasswordLogin,
   listBranchOfflineAuthAudit,
+  setBranchOfflinePasswordLogin,
   resetBranchOfflinePin,
   renewBranchTlsCertificate,
   revokeBranchWorkstation,
@@ -594,6 +596,7 @@ const Settings = () => {
   const [editingStaff, setEditingStaff] = useState(null)
   const [savingStaff, setSavingStaff] = useState(false)
   const [offlineAccessUsers, setOfflineAccessUsers] = useState([])
+  const [offlinePasswordLogin, setOfflinePasswordLogin] = useState(true)
   const [offlineAudit, setOfflineAudit] = useState([])
   const [offlinePin, setOfflinePin] = useState('')
   const [offlinePinConfirm, setOfflinePinConfirm] = useState('')
@@ -690,12 +693,14 @@ const Settings = () => {
   const loadOfflineAccess = async ({ silent = false } = {}) => {
     try {
       setOfflineAccessLoading(true)
-      const [access, audit] = await Promise.all([
+      const [access, audit, passwordLogin] = await Promise.all([
         listBranchOfflineAccess(),
         listBranchOfflineAuthAudit(50),
+        getBranchOfflinePasswordLogin().catch(() => true),
       ])
       setOfflineAccessUsers(access)
       setOfflineAudit(audit)
+      setOfflinePasswordLogin(passwordLogin)
     } catch (offlineError) {
       if (!silent) {
         notify(offlineError.message || 'Unable to load offline PIN access.', 'error')
@@ -809,6 +814,24 @@ const Settings = () => {
       notify(offlineError.message || 'Unable to enroll offline PIN.', 'error')
     } finally {
       setOfflinePinSaving(false)
+    }
+  }
+
+  const handleOfflinePasswordLoginToggle = async (enabled) => {
+    if (!enabled && !(await requestAppConfirmation({
+      title: 'Turn off offline sign-in with passwords?',
+      warning: 'Staff will not be able to sign in offline with their normal password at this pharmacy. Only staff who set an offline PIN can still sign in offline.',
+      confirmText: 'turn off',
+    }))) return
+    try {
+      setOfflineAccessAction('password-login')
+      setOfflinePasswordLogin(await setBranchOfflinePasswordLogin(enabled))
+      notify(`Offline sign-in with passwords turned ${enabled ? 'on' : 'off'}.`, 'success')
+      await loadOfflineAccess({ silent: true })
+    } catch (offlineError) {
+      notify(offlineError.message || 'Unable to change offline sign-in with passwords.', 'error')
+    } finally {
+      setOfflineAccessAction('')
     }
   }
 
@@ -3699,9 +3722,10 @@ const Settings = () => {
           </div>
           <h3>My Offline PIN</h3>
           <p>
-            Enroll one facility offline PIN for branch-server sign-in during an internet outage.
+            You can sign in during an internet outage with your normal email and password: this pharmacy's server
+            remembers it each time you sign in online (only a scrambled one-way copy is kept, never the password itself).
+            A separate offline PIN is optional; you can set one here as a second way in.
             It works from every authorized computer connected to this facility server.
-            Your cloud password is never copied or stored locally.
           </p>
           <form className="offline-pin-enrollment" onSubmit={handleEnrollOfflinePin}>
             <label className="settings-field">
@@ -3772,12 +3796,15 @@ const Settings = () => {
                       Last login: {formatStaffLastLogin(row.last_sign_in_at)}
                     </p>
                     <div className="user-meta">
-                      <span className={`user-status-badge ${offlineStaff?.offlineAccessEnabled ? 'active' : 'inactive'}`}>
-                        Offline Access: {offlineStaff?.offlineAccessEnabled ? 'On' : 'Off'}
+                      <span className={`user-status-badge ${offlineStaff?.offlineAccessEnabled || offlineStaff?.offlinePasswordReady ? 'active' : 'inactive'}`}>
+                        Offline Access: {offlineStaff?.offlineAccessEnabled || offlineStaff?.offlinePasswordReady ? 'On' : 'Off'}
                       </span>
+                      {offlineStaff?.offlinePasswordReady && (
+                        <span className="user-status-badge active">Password: Ready</span>
+                      )}
                       {offlineStaff?.offlineAccessEnabled && (
                         <span className={`user-status-badge ${offlineStaff.offlinePinEnrolled ? 'active' : 'inactive'}`}>
-                          PIN: {offlineStaff.offlinePinEnrolled ? 'Ready' : 'PIN Required'}
+                          PIN: {offlineStaff.offlinePinEnrolled ? 'Ready' : 'Not set'}
                         </span>
                       )}
                       {offlineStaff?.offlineLockedUntil && new Date(offlineStaff.offlineLockedUntil) > new Date() && (
@@ -3814,10 +3841,10 @@ const Settings = () => {
                       className="btn btn-outline"
                       type="button"
                       disabled={!offlineStaff || Boolean(offlineAccessAction)}
-                      onClick={() => handleOfflineAccessToggle(offlineStaff, !offlineStaff.offlineAccessEnabled)}
+                      onClick={() => handleOfflineAccessToggle(offlineStaff, !(offlineStaff.offlineAccessEnabled || offlineStaff.offlinePasswordReady))}
                     >
                       <Lock size={15} />
-                      {offlineStaff?.offlineAccessEnabled ? 'Turn Offline Access Off' : 'Turn Offline Access On'}
+                      {offlineStaff?.offlineAccessEnabled || offlineStaff?.offlinePasswordReady ? 'Turn Offline Access Off' : 'Turn Offline Access On'}
                     </button>
                     {offlineStaff?.offlineAccessEnabled && offlineStaff?.offlinePinEnrolled && (
                       <button
@@ -3839,6 +3866,17 @@ const Settings = () => {
               {users.length === 0 && (
                 <div className="user-list-empty">No staff accounts found for this facility.</div>
               )}
+            </div>
+            <div className="offline-audit-header">
+              <h4>Offline sign-in with passwords: {offlinePasswordLogin ? 'On' : 'Off'}</h4>
+              <button
+                className="btn btn-outline"
+                type="button"
+                disabled={Boolean(offlineAccessAction)}
+                onClick={() => handleOfflinePasswordLoginToggle(!offlinePasswordLogin)}
+              >
+                {offlinePasswordLogin ? 'Turn off' : 'Turn on'}
+              </button>
             </div>
             <div className="offline-audit-header">
               <h4>Offline authentication audit</h4>

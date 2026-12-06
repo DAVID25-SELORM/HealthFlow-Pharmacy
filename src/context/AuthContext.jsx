@@ -30,6 +30,7 @@ import {
   clearSavedBranchUserSession,
   getSavedOfflineStaffSession,
   signInToBranchOffline,
+  syncBranchOfflinePassword,
 } from '../services/branchServerApi'
 import { logAuthDiagnostic, logAuthSession, observeAuthEnvironment, timeAuthOperation } from '../utils/authDiagnostics'
 import { classifyAuthFailure, isConfirmedAuthFailure } from '../utils/authFailure'
@@ -990,6 +991,9 @@ export const AuthProvider = ({ children }) => {
       }
       recordSessionActivity(data?.user?.id)
       logAuthSession('LOGIN_SUCCESS', data?.session, supabaseAuthStorageKey)
+      // Let this pharmacy's branch server remember the password so the same email and password work offline.
+      // It runs in the background and can never fail or delay the sign-in.
+      void Promise.resolve(syncBranchOfflinePassword({ accessToken: data?.session?.access_token, password })).catch(() => {})
     })
 
     const trackedRequest = request.finally(() => {
@@ -1102,11 +1106,20 @@ export const AuthProvider = ({ children }) => {
       throw new Error('HealthFlow Cloud credentials are not configured.')
     }
 
-    const { error } = await supabase.auth.updateUser({ password })
+    const { data, error } = await supabase.auth.updateUser({ password })
 
     if (error) {
       throw error
     }
+
+    // Keep the offline password in step with the new one (background; never blocks the change).
+    supabase.auth.getSession()
+      .then(({ data: sessionData }) => syncBranchOfflinePassword({
+        accessToken: sessionData?.session?.access_token,
+        password,
+      }))
+      .catch(() => {})
+    return data
   }
 
   const refreshProfile = async () => {

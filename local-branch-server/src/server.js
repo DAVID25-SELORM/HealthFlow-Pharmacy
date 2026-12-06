@@ -20,11 +20,14 @@ import {
   authenticateOfflinePin,
   auditOfflineLoginRateLimited,
   enrollOfflinePin,
+  isOfflinePasswordLoginEnabled,
   listOfflineAccessUsers,
   listOfflineAuthAudit,
   recordLocalAuditEvent,
   resetOfflinePin,
   setOfflineAccess,
+  setOfflinePasswordLoginEnabled,
+  syncOfflinePassword,
 } from './offlineAuthRepository.js'
 import {
   BRANCH_JSON_BODY_LIMIT,
@@ -492,6 +495,62 @@ app.post('/api/auth/offline-pin/enroll', async (request, response, next) => {
     next(error)
   }
 })
+
+// After a person signs in online, the web app hands over the password they just used so the same email and password
+// work when the internet is down. The cloud session proves who they are; a verifier of the password is all that is kept.
+app.post('/api/auth/offline-password/sync', async (request, response, next) => {
+  try {
+    const authorization = String(request.get('Authorization') || '')
+    const accessToken = authorization.replace(/^Bearer[ ]+/i, '').trim()
+    if (!accessToken) {
+      response.status(401).json({ error: 'Online staff verification is required to set up offline sign-in.' })
+      return
+    }
+    const verified = await issueBranchUserSession({
+      accessToken,
+      activeRole: request.body?.activeRole,
+    })
+    response.json({
+      data: syncOfflinePassword({
+        userId: verified.userId,
+        password: request.body?.password,
+        ipAddress: request.ip,
+      }),
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.get(
+  '/api/auth/offline-password-login',
+  requireBranchUserSession,
+  requireBranchAdminAccess,
+  (_request, response) => {
+    response.json({ data: { enabled: isOfflinePasswordLoginEnabled() } })
+  }
+)
+
+app.patch(
+  '/api/auth/offline-password-login',
+  requireBranchUserSession,
+  requireBranchAdminAccess,
+  (request, response, next) => {
+    try {
+      response.json({
+        data: {
+          enabled: setOfflinePasswordLoginEnabled({
+            enabled: request.body?.enabled === true,
+            actorUserId: request.branchUser.userId,
+            ipAddress: request.ip,
+          }),
+        },
+      })
+    } catch (error) {
+      next(error)
+    }
+  }
+)
 
 const rateLimitOfflineLogin = createOfflineLoginRateLimiter({
   ...config.offlineLoginRateLimit,

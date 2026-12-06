@@ -2,6 +2,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from './AuthContext'
+import { syncBranchOfflinePassword } from '../services/branchServerApi'
+
+vi.mock('../services/branchServerApi', async (importOriginal) => ({
+  ...(await importOriginal()),
+  syncBranchOfflinePassword: vi.fn(async () => true),
+}))
 
 const mocks = vi.hoisted(() => {
   let authStateChangeCallback = null
@@ -324,6 +330,50 @@ describe('AuthProvider', () => {
       expect(screen.getByTestId('auth-state')).toHaveTextContent('signed-in:Admin User')
     })
     expect(mocks.auth.getUser).toHaveBeenCalledTimes(2)
+  })
+
+  it('hands the password to the pharmacy server after an online sign-in, and not after a failed one', async () => {
+    const onResult = vi.fn()
+    mocks.auth.getSession.mockResolvedValue({ data: { session: null }, error: null })
+    mocks.auth.signInWithPassword
+      .mockResolvedValueOnce({ data: { user: null, session: null }, error: { status: 400, message: 'Invalid login credentials' } })
+      .mockResolvedValueOnce({ data: { user: { id: 'staff-1' }, session: { access_token: 'cloud-token' } }, error: null })
+    syncBranchOfflinePassword.mockClear()
+
+    render(
+      <AuthProvider>
+        <SignInProbe onResult={onResult} />
+      </AuthProvider>
+    )
+
+    await screen.findByText('Sign in')
+    fireEvent.click(screen.getByText('Sign in'))
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith('Invalid login credentials'))
+    expect(syncBranchOfflinePassword).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText('Sign in'))
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith('ok'))
+    expect(syncBranchOfflinePassword).toHaveBeenCalledWith({ accessToken: 'cloud-token', password: 'password' })
+  })
+
+  it('still signs the person in when the pharmacy server cannot remember the password', async () => {
+    const onResult = vi.fn()
+    mocks.auth.getSession.mockResolvedValue({ data: { session: null }, error: null })
+    mocks.auth.signInWithPassword.mockResolvedValueOnce({
+      data: { user: { id: 'staff-1' }, session: { access_token: 'cloud-token' } },
+      error: null,
+    })
+    syncBranchOfflinePassword.mockRejectedValueOnce(new Error('branch server unreachable'))
+
+    render(
+      <AuthProvider>
+        <SignInProbe onResult={onResult} />
+      </AuthProvider>
+    )
+
+    await screen.findByText('Sign in')
+    fireEvent.click(screen.getByText('Sign in'))
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith('ok'))
   })
 
   it('retries transient sign-in failures and shows a reachable-service message', async () => {

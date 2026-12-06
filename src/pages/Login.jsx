@@ -139,15 +139,11 @@ const Login = () => {
       }
 
       if (!email.trim() || !password.trim()) {
-        setError(mode === 'offline' ? 'Email and offline PIN are required.' : 'Email and password are required.')
+        setError('Email and password are required.')
         return
       }
 
       if (mode === 'offline') {
-        if (!/^\d{6,12}$/.test(password)) {
-          setError('Offline PIN must contain 6 to 12 digits.')
-          return
-        }
         await signInOffline(email, password)
       } else {
         await signIn(email, password)
@@ -241,28 +237,25 @@ const Login = () => {
 
           {mode !== 'reset' && (
             <label>
-              {mode === 'new-password' ? 'New Password' : mode === 'offline' ? 'Offline PIN' : 'Password'}
+              {mode === 'new-password' ? 'New Password' : 'Password'}
               <div className="input-wrap">
                 <Lock size={16} />
                 <input
-                  id={mode === 'new-password' ? 'login-new-password' : mode === 'offline' ? 'login-offline-pin' : 'login-password'}
-                  name={mode === 'new-password' ? 'newPassword' : mode === 'offline' ? 'offlinePin' : 'password'}
-                  type={mode !== 'offline' && showPassword ? 'text' : 'password'}
+                  id={mode === 'new-password' ? 'login-new-password' : mode === 'offline' ? 'login-offline-password' : 'login-password'}
+                  name={mode === 'new-password' ? 'newPassword' : 'password'}
+                  type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'new-password' ? 'Enter new password' : mode === 'offline' ? 'Enter your device PIN' : 'Enter password'}
-                  autoComplete={mode === 'new-password' ? 'new-password' : mode === 'offline' ? 'one-time-code' : 'current-password'}
-                  inputMode={mode === 'offline' ? 'numeric' : undefined}
+                  placeholder={mode === 'new-password' ? 'Enter new password' : 'Enter password'}
+                  autoComplete={mode === 'new-password' ? 'new-password' : 'current-password'}
                   required
                 />
               </div>
-              {mode !== 'offline' && (
-                <PasswordVisibilityCheckbox
-                  id="login-password-visibility"
-                  visible={showPassword}
-                  onChange={setShowPassword}
-                />
-              )}
+              <PasswordVisibilityCheckbox
+                id="login-password-visibility"
+                visible={showPassword}
+                onChange={setShowPassword}
+              />
             </label>
           )}
 
@@ -327,7 +320,7 @@ const Login = () => {
                 setMode('offline')
               }}
             >
-              Sign in with offline PIN
+              No internet? Sign in offline
             </button>
           )}
           {mode === 'offline' && (
