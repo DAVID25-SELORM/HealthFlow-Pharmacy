@@ -1,9 +1,9 @@
 {
-  "version": "1.5.22",
-  "releaseNotes": "Staff can sign in offline with their normal email and password after signing in online once. Insurers can have a monthly visit limit. Includes private insurance billing and the Search box fix.",
+  "version": "1.5.23",
+  "releaseNotes": "The About card in Settings now shows the installed version and points to Updates when a newer version is waiting.",
   "channel": "stable",
-  "sha256": "a63b62a5ea2151f624c4ddf9bb1ae456f07cf2ceda0fa80f01af236e08bd8c8a",
-  "publishedAt": "2026-12-06T18:53:16.8373444Z",
-  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.22.zip",
-  "signature": "tD66GQqlLuCFmUynIImTXEZ/yPspvSE+zVx60MyGYCef4sD1UHZf1SdrvjayvBJggQDBJJDxVDUJY1OX78+UDQ=="
+  "sha256": "eda86011d7bfd70ea7b8b69ad05d557e2b67ec7821febc45be90b0003b10d886",
+  "publishedAt": "2026-12-06T19:37:57.7968649Z",
+  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.23.zip",
+  "signature": "lqe0gzMFUKFVb7oxTgLMY3wqDWnrUuS/8iGpEvp09+TtkaYSmsCo82rvWgq86vGbG48g0A5+bp8xEtcrULcPDA=="
 }
