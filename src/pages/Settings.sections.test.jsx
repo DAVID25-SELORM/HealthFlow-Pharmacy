@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { auth, autoMock } = vi.hoisted(() => ({
+const { auth, autoMock, updateNotice } = vi.hoisted(() => ({
   auth: { role: 'admin' },
+  updateNotice: { value: null },
   autoMock: (overrides = {}) => async (importOriginal) => {
     const actual = await importOriginal()
     const mocked = {}
@@ -47,6 +48,7 @@ vi.mock('../services/organizationService', autoMock({ getOrganizationStats: vi.f
 vi.mock('../services/nhisService', autoMock())
 vi.mock('../services/backupService', autoMock({ listOnlineBackups: vi.fn(async () => []) }))
 vi.mock('../services/paymentService', autoMock())
+vi.mock('../hooks/useBranchUpdateNotice', () => ({ useBranchUpdateNotice: () => updateNotice.value }))
 
 import Settings from './Settings'
 
@@ -57,6 +59,13 @@ const cardTitles = () => [...document.querySelectorAll('.settings-card')]
 describe('Settings section menu', () => {
   beforeEach(() => {
     window.location.hash = ''
+    updateNotice.value = null
+  })
+
+  it('shows the installed version of the offline server in the About card', async () => {
+    updateNotice.value = { currentVersion: '1.5.22' }
+    render(<Settings />)
+    expect(await screen.findByText('Version 1.5.22')).toBeInTheDocument()
   })
 
   it('shows every section to an admin and switches the visible group', async () => {
