@@ -173,6 +173,16 @@ export const verifyUpdateRelease = ({ manifest, zipBuffer, publicKey, newerThan 
         errors.push(`Could not read package.json inside the ZIP: ${error.message}`)
       }
     }
+    // The offline web app is built with the cloud address baked in. A build made without it shows
+    // "HealthFlow Cloud Setup Required" on every offline PC that installs it.
+    const supabaseChunks = entries.filter((entry) => /^local-branch-server[/]public[/]assets[/]supabase-.*[.]js$/.test(entry.name))
+    if (supabaseChunks.length) {
+      const hasCloudAddress = supabaseChunks.some((entry) => readZipEntry(zipBuffer, entry).toString('utf8').includes('.supabase.co'))
+      if (hasCloudAddress) info.push('The bundled web app has the HealthFlow Cloud address.')
+      else errors.push('The bundled web app was built without the HealthFlow Cloud address (VITE_SUPABASE_URL). Build it where the .env file exists.')
+    } else {
+      errors.push('The bundled web app has no cloud connection file.')
+    }
     info.push(`${entries.length} files in the package.`)
   }
 

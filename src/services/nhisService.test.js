@@ -32,6 +32,7 @@ vi.mock('./branchServerApi', () => ({
   getNhiaSettings: vi.fn(),
   listBranchRecords: vi.fn(),
   saveNhiaSettings: vi.fn(),
+  seedNhiaSettingsFromCloud: vi.fn(),
   shouldUseBranchServer: vi.fn(() => false),
   submitNhiaDirectPayload: vi.fn(),
   updateBranchNhisClaimMedicines: vi.fn(),
@@ -125,6 +126,7 @@ import {
   getNhiaSettings,
   listBranchRecords,
   saveNhiaSettings,
+  seedNhiaSettingsFromCloud,
   shouldUseBranchServer,
   submitNhiaDirectPayload,
   updateBranchNhisClaimMedicines,
@@ -6329,7 +6331,7 @@ describe('NHIA API settings source routing', () => {
     expect(invokeTierAccess).not.toHaveBeenCalled()
   })
 
-  it('does not fall back to hosted NHIA settings when local sync has no saved settings', async () => {
+  it('does not use hosted NHIA settings as the source when local sync has no saved settings', async () => {
     mockNhiaConfigurationStore()
     shouldUseBranchServer.mockReturnValueOnce(true)
     getNhiaSettings.mockResolvedValueOnce(null)
@@ -6341,8 +6343,10 @@ describe('NHIA API settings source routing', () => {
       hasApiSecret: false,
     })
 
+    // The cloud is asked only so its non-secret settings can be copied to the server once. Nothing is copied here
+    // (the mocked cloud has no settings), and what is shown still comes from the local server.
     expect(getNhiaSettings).toHaveBeenCalledTimes(1)
-    expect(invokeTierAccess).not.toHaveBeenCalled()
+    expect(seedNhiaSettingsFromCloud).not.toHaveBeenCalled()
   })
 
   it('does not fall back to the cloud save path when the local NHIA save route fails', async () => {
@@ -8166,5 +8170,46 @@ describe('early refill export policy (NHIS-007)', () => {
 
     expect(readiness.duplicateExportsAllowed).toBe(false)
     expect(supabase.rpc).not.toHaveBeenCalledWith('get_nhis_duplicate_export_policy', expect.anything())
+  })
+})
+
+describe('copying NHIA settings from the cloud to an unconfigured offline server', () => {
+  const cloudDirectApi = { claimControlMode: 'direct_api', apiBaseUrl: 'https://nhia.example.test', memberLookupEndpointPath: '/api/hmis/genCCC' }
+
+  beforeEach(() => {
+    shouldUseBranchServer.mockReturnValue(true)
+    seedNhiaSettingsFromCloud.mockReset()
+  })
+
+  it('copies the cloud settings once and then uses what the server now holds', async () => {
+    getNhiaSettings
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...cloudDirectApi, claimControlMode: 'direct_api' })
+    invokeTierAccess.mockResolvedValueOnce({ settings: cloudDirectApi })
+    seedNhiaSettingsFromCloud.mockResolvedValueOnce({ applied: true })
+
+    await expect(getNhiaApiSettings({ organizationId: 'org-seed-1' })).resolves.toMatchObject({ claimControlMode: 'direct_api' })
+    expect(invokeTierAccess).toHaveBeenCalledWith({ action: 'get_nhia_api_settings', organizationId: 'org-seed-1' })
+    expect(seedNhiaSettingsFromCloud).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a server that already has its own settings alone', async () => {
+    getNhiaSettings.mockResolvedValueOnce({ claimControlMode: 'claimit_bridge', apiBaseUrl: 'https://local.example.test' })
+    invokeTierAccess.mockClear()
+
+    await getNhiaApiSettings({ organizationId: 'org-seed-2' })
+    expect(invokeTierAccess).not.toHaveBeenCalled()
+    expect(seedNhiaSettingsFromCloud).not.toHaveBeenCalled()
+  })
+
+  it('does not copy when the cloud is on manual entry, and keeps the local settings if the copy fails', async () => {
+    getNhiaSettings.mockResolvedValue(null)
+    invokeTierAccess.mockResolvedValueOnce({ settings: { claimControlMode: 'manual' } })
+    await expect(getNhiaApiSettings({ organizationId: 'org-seed-3' })).resolves.toBeTruthy()
+    expect(seedNhiaSettingsFromCloud).not.toHaveBeenCalled()
+
+    invokeTierAccess.mockRejectedValueOnce(new Error('offline'))
+    await expect(getNhiaApiSettings({ organizationId: 'org-seed-4' })).resolves.toBeTruthy()
+    expect(seedNhiaSettingsFromCloud).not.toHaveBeenCalled()
   })
 })

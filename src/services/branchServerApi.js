@@ -823,6 +823,17 @@ export const saveNhiaSettings = async (settings) => {
   return response.data || null
 }
 
+// Hands the cloud's non-secret NHIA settings to an offline server that has none of its own yet.
+export const seedNhiaSettingsFromCloud = async (settings) => {
+  const response = await branchFetch('/api/nhia-config/seed-from-cloud', {
+    method: 'POST',
+    body: JSON.stringify(settings || {}),
+    timeoutMs: WRITE_BRANCH_REQUEST_TIMEOUT_MS,
+    requireUserSession: true,
+  })
+  return response.data || null
+}
+
 export const testNhiaConfiguration = async () => {
   const response = await branchFetch('/api/nhia-config/test', {
     method: 'POST',
