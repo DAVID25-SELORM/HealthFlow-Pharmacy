@@ -57,6 +57,7 @@ const goodEntries = (version = '1.5.17') => [
   { name: 'local-branch-server/scripts/apply-update.ps1', content: '# updater' },
   { name: 'local-branch-server/src/server.js', content: '// server' },
   { name: 'local-branch-server/public/index.html', content: '<html></html>' },
+  { name: 'local-branch-server/public/assets/supabase-abc123.js', content: 'const u="https://example123.supabase.co"' },
   { name: 'local-branch-server/.env.example', content: 'PORT=4780' },
 ]
 
@@ -99,6 +100,15 @@ describe('update release verification', () => {
     const result = verifyUpdateRelease({ ...release, newerThan: '1.4.3' })
     expect(result.errors).toEqual([])
     expect(result.ok).toBe(true)
+  })
+
+  it('rejects a release whose bundled web app has no cloud address', () => {
+    const entries = goodEntries().map((entry) => (
+      entry.name.includes('supabase-') ? { ...entry, content: 'const u=""' } : entry
+    ))
+    const result = verifyUpdateRelease({ ...makeRelease({ entries }), newerThan: '1.4.3' })
+    expect(result.ok).toBe(false)
+    expect(result.errors.join(' ')).toMatch(/HealthFlow Cloud address/)
   })
 
   it('rejects a release signed with a different key than the installers ship with', () => {
