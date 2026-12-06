@@ -117,8 +117,9 @@ import {
   buildPrivateInsuranceClaimItems,
   calculatePrivateInsuranceCover,
   findInsurerConfig,
+  getMonthBounds,
 } from '../utils/privateInsurancePricing'
-import { getInsuranceProviders } from '../services/insuranceService'
+import { getInsurancePatientVisits, getInsuranceProviders } from '../services/insuranceService'
 import {
   calculateNhisSplitSettlement,
   getNhisCashChange,
@@ -290,6 +291,8 @@ const Sales = () => {
   // The insurer whose prices and per-visit limit last set the cover; a different insurer starts from its own cover.
   const insuranceDefaultInsurerRef = useRef(null)
   const [insuranceProviders, setInsuranceProviders] = useState([])
+  // The patient's visit days this month with the selected insurer, for insurers that allow a set number a month.
+  const [insurerVisits, setInsurerVisits] = useState({ key: '', days: null, failed: false })
   const [patientTopUp, setPatientTopUp] = useState('')
   const [patientTopUpMethod, setPatientTopUpMethod] = useState('cash')
   const [nhiaDiagnosis, setNhiaDiagnosis] = useState('')
@@ -1596,13 +1599,25 @@ const Sales = () => {
       .filter(Boolean)
       .join('\n')
 
+  const insuranceTodayKey = new Date().toISOString().slice(0, 10)
+  // The insurer's setup for the selected patient, with the patient's visit days this month when the insurer limits them.
+  const resolvePrivateInsurer = () => {
+    const config = findInsurerConfig(insuranceProviders, selectedPatientForSale?.insurance_provider)
+    if (!config?.max_visits_per_month) return config
+    const key = `${selectedPatientForSale?.id}|${config.id}|${insuranceTodayKey.slice(0, 7)}`
+    return insurerVisits.key === key && Array.isArray(insurerVisits.days)
+      ? { ...config, visit_days: insurerVisits.days }
+      : config
+  }
+
   // Private Insurance claim lines carry the insurer's agreed unit price where the pharmacy has one (otherwise the
   // selling price), scaled to the cover agreed at the till (per-visit limit, discount or a cashier adjustment).
   const buildInsuranceClaimItems = (soldItems, coverage, total) => {
     const cover = calculatePrivateInsuranceCover({
       items: soldItems,
       billTotal: total,
-      insurer: findInsurerConfig(insuranceProviders, selectedPatientForSale?.insurance_provider),
+      insurer: resolvePrivateInsurer(),
+      today: insuranceTodayKey,
     })
     const priced = buildPrivateInsuranceClaimItems(cover, coverage)
     return priced.map((line, index) => ({
@@ -1626,8 +1641,8 @@ const Sales = () => {
     }
 
     const claimItems = buildInsuranceClaimItems(soldItems, coverage, total)
-    const insurerConfig = findInsurerConfig(insuranceProviders, selectedPatientForSale?.insurance_provider)
-    const pricedCover = calculatePrivateInsuranceCover({ items: soldItems, billTotal: total, insurer: insurerConfig })
+    const insurerConfig = resolvePrivateInsurer()
+    const pricedCover = calculatePrivateInsuranceCover({ items: soldItems, billTotal: total, insurer: insurerConfig, today: insuranceTodayKey })
     const insurerPricedLines = pricedCover.lines.filter((line) => line.usesInsurerPrice)
     return {
       patientId: selectedPatientForSale.id,
@@ -2795,10 +2810,10 @@ const Sales = () => {
   })
   // Private Insurance: the insurer's agreed prices and per-visit limit, when the pharmacy has set this insurer up.
   const privateInsurer = paymentMethod === 'insurance'
-    ? findInsurerConfig(insuranceProviders, selectedPatientForSale?.insurance_provider)
+    ? resolvePrivateInsurer()
     : null
   const privateInsuranceCover = paymentMethod === 'insurance'
-    ? calculatePrivateInsuranceCover({ items: cart, billTotal: total, insurer: privateInsurer })
+    ? calculatePrivateInsuranceCover({ items: cart, billTotal: total, insurer: privateInsurer, today: insuranceTodayKey })
     : null
   const privateInsuranceDefaultCover = privateInsurer && privateInsuranceCover ? privateInsuranceCover.insuranceCover : undefined
   const privateInsuranceAdjusted = Boolean(
@@ -2886,6 +2901,31 @@ const Sales = () => {
       .catch(() => { if (active) setInsuranceProviders([]) })
     return () => { active = false }
   }, [organization?.id, profile?.organization_id])
+
+  // Insurers that allow only a few visits a month: look up the days this patient was already covered this month.
+  const visitCheckPatientId = selectedPatientForSale?.id || ''
+  const visitCheckInsurer = paymentMethod === 'insurance'
+    ? findInsurerConfig(insuranceProviders, selectedPatientForSale?.insurance_provider)
+    : null
+  const visitCheckInsurerId = visitCheckInsurer?.max_visits_per_month ? visitCheckInsurer.id : ''
+  const visitCheckInsurerName = visitCheckInsurer?.name || ''
+  const visitCheckMonth = insuranceTodayKey.slice(0, 7)
+  useEffect(() => {
+    if (!visitCheckPatientId || !visitCheckInsurerId) return undefined
+    const key = `${visitCheckPatientId}|${visitCheckInsurerId}|${visitCheckMonth}`
+    const bounds = getMonthBounds(`${visitCheckMonth}-01`)
+    let active = true
+    setInsurerVisits({ key, days: null, failed: false })
+    getInsurancePatientVisits({
+      patientId: visitCheckPatientId,
+      insuranceProvider: visitCheckInsurerName,
+      monthStart: bounds.monthStart,
+      monthEnd: bounds.monthEnd,
+    })
+      .then((days) => { if (active) setInsurerVisits({ key, days, failed: false }) })
+      .catch(() => { if (active) setInsurerVisits({ key, days: null, failed: true }) })
+    return () => { active = false }
+  }, [visitCheckPatientId, visitCheckInsurerId, visitCheckInsurerName, visitCheckMonth])
 
   if (loading) {
     return (
@@ -3853,6 +3893,27 @@ const Sales = () => {
                                 {privateInsuranceCover.priceGapTotal > 0
                                   ? `: patient pays the GHS ${privateInsuranceCover.priceGapTotal.toFixed(2)} difference`
                                   : ''}
+                              </span>
+                            )}
+                            {privateInsuranceCover.visitsExhausted && (
+                              <span>
+                                {selectedPatientForSale.insurance_provider} allows {privateInsuranceCover.visitStatus.allowed} visit
+                                {privateInsuranceCover.visitStatus.allowed === 1 ? '' : 's'} a month and this patient has already had{' '}
+                                {privateInsuranceCover.visitStatus.used} this month: not covered, patient pays GHS{' '}
+                                {privateInsuranceCover.billTotal.toFixed(2)}
+                              </span>
+                            )}
+                            {privateInsurer.max_visits_per_month && !privateInsuranceCover.visitStatus?.known && (
+                              <span>
+                                {insurerVisits.failed
+                                  ? `Could not check this patient's visits this month (limit ${privateInsurer.max_visits_per_month} a month). Check before covering.`
+                                  : 'Checking visits this month for this patient...'}
+                              </span>
+                            )}
+                            {privateInsuranceCover.visitStatus?.known && !privateInsuranceCover.visitsExhausted && (
+                              <span>
+                                Visit {privateInsuranceCover.visitStatus.visitedToday ? privateInsuranceCover.visitStatus.used : privateInsuranceCover.visitStatus.used + 1} of{' '}
+                                {privateInsuranceCover.visitStatus.allowed} allowed this month
                               </span>
                             )}
                             {privateInsuranceCover.limitApplied && (

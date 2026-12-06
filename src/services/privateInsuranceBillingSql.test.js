@@ -178,3 +178,26 @@ describe('private insurance billing database steps', () => {
     await expect(db.query(`insert into insurance_providers(organization_id, name) values ('${ORG}', ' glico healthcare')`)).rejects.toThrow()
   })
 })
+
+describe('insurer monthly visit limit column', () => {
+  it('accepts 1 to 31 visits or none, and rejects anything else', async () => {
+    const db = new PGlite()
+    await db.exec(baseSchema)
+    await db.exec(migration)
+    await db.exec('alter table claims add column patient_id uuid')
+    await db.exec(readFileSync('supabase/migrations/20261206090000_insurer_monthly_visit_limit.sql', 'utf8'))
+    const add = (name, visits) => db.query(
+      `insert into insurance_providers(organization_id, name, max_visits_per_month) values ('${ORG}', '${name}', ${visits})`
+    )
+    await add('Two visits', 2)
+    await add('No limit', 'null')
+    await expect(add('Zero visits', 0)).rejects.toThrow()
+    await expect(add('Too many', 32)).rejects.toThrow()
+    const rows = (await db.query('select name, max_visits_per_month from insurance_providers order by name')).rows
+    expect(rows).toEqual([
+      { name: 'No limit', max_visits_per_month: null },
+      { name: 'Two visits', max_visits_per_month: 2 },
+    ])
+    await db.close()
+  })
+})

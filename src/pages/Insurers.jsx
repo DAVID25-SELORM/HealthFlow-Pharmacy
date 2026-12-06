@@ -22,7 +22,7 @@ import { normalizeMedicineKey } from '../utils/privateInsurancePricing'
 import { confirmAction } from '../utils/actionConfirmation'
 import './InsuranceBilling.css'
 
-const blankProviderForm = { id: '', name: '', perVisitLimit: '', isActive: true, notes: '' }
+const blankProviderForm = { id: '', name: '', perVisitLimit: '', maxVisitsPerMonth: '', isActive: true, notes: '' }
 const STANDARD_INSURERS = INSURANCE_PROVIDERS.filter((name) => name !== 'NHIS')
 const knownInsurerId = (name) => `standard:${normalizeMedicineKey(name)}`
 
@@ -125,6 +125,7 @@ const Insurers = () => {
           id: provider.id,
           name: provider.name,
           perVisitLimit: provider.per_visit_limit ?? '',
+          maxVisitsPerMonth: provider.max_visits_per_month ?? '',
           isActive: provider.is_active !== false,
           notes: provider.notes || '',
         }
@@ -140,6 +141,7 @@ const Insurers = () => {
         id: providerForm.id || undefined,
         name: providerForm.name,
         perVisitLimit: providerForm.perVisitLimit === '' ? null : providerForm.perVisitLimit,
+        maxVisitsPerMonth: providerForm.maxVisitsPerMonth === '' ? null : providerForm.maxVisitsPerMonth,
         isActive: providerForm.isActive,
         notes: providerForm.notes,
       })
@@ -298,7 +300,7 @@ const Insurers = () => {
                       ? 'Not set up: normal prices, no limit'
                       : (
                         <>
-                          {provider.per_visit_limit ? `Limit ${formatMoney(provider.per_visit_limit)} per visit` : 'No visit limit'}
+                          {provider.per_visit_limit ? `Limit ${formatMoney(provider.per_visit_limit)} per visit` : 'No visit limit'}{provider.max_visits_per_month ? `, ${provider.max_visits_per_month} visit${provider.max_visits_per_month === 1 ? '' : 's'}/month` : ''}
                           {' · '}
                           {provider.prices?.length ? `${provider.prices.length} prices` : 'Normal prices'}
                         </>
@@ -331,7 +333,8 @@ const Insurers = () => {
                 <div>
                   <h2>{selected.name}</h2>
                   <p className="muted">
-                    {selected.per_visit_limit ? `Pays up to ${formatMoney(selected.per_visit_limit)} per visit.` : 'No per-visit limit.'}
+                    {selected.per_visit_limit ? `Pays up to ${formatMoney(selected.per_visit_limit)} per visit.` : 'No per-visit limit.'}{' '}
+                    {selected.max_visits_per_month ? `Allows ${selected.max_visits_per_month} visit${selected.max_visits_per_month === 1 ? '' : 's'} a month.` : 'No monthly visit limit.'}
                     {selected.is_active === false ? ' Switched off: the till treats it as not set up.' : ''}
                   </p>
                 </div>
@@ -463,6 +466,19 @@ const Insurers = () => {
                   onChange={(event) => setProviderForm((current) => ({ ...current, perVisitLimit: event.target.value }))}
                   placeholder="Leave empty if none"
                 />
+              </label>
+              <label>
+                Visits allowed per month
+                <input
+                  type="number"
+                  min="1"
+                  max="31"
+                  step="1"
+                  value={providerForm.maxVisitsPerMonth}
+                  onChange={(event) => setProviderForm((current) => ({ ...current, maxVisitsPerMonth: event.target.value }))}
+                  placeholder="Leave empty if none"
+                />
+                <span className="muted">For example 2 or 3. A patient already seen that many days this month is not covered again until next month.</span>
               </label>
               <label className="check">
                 <input

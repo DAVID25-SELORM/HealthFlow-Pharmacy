@@ -105,8 +105,16 @@ const Login = () => {
       }
 
       if (mode === 'new-password') {
-        if (loading || !isAuthenticated) {
+        if (loading) {
           setError('Your reset link is still being verified. Please wait a moment and try again.')
+          return
+        }
+
+        if (!isAuthenticated) {
+          // Verification has finished and there is no reset session to save the password to: the link expired, was
+          // already used, or was opened in a way that dropped it. Waiting will not help, so ask for a fresh link.
+          setError('This reset link is no longer active. Request a fresh link below and open it straight away.')
+          setMode('reset')
           return
         }
 

@@ -35,8 +35,52 @@ describe('insurance billing server actions', () => {
     await expect(handleInsuranceAction('get_insurance_providers', ctx)).resolves.toEqual({ providers: [] })
     expect(requireClaimsAccess).not.toHaveBeenCalled()
 
-    for (const action of INSURANCE_ACTIONS.filter((name) => name !== 'get_insurance_providers')) {
+    for (const action of INSURANCE_ACTIONS.filter((name) => !['get_insurance_providers', 'get_insurance_patient_visits'].includes(name))) {
       await expect(handleInsuranceAction(action, ctx)).rejects.toThrow(/Only claims staff/)
+    }
+  })
+
+  it('lists the days a patient was covered this month, counting a day once and skipping rejected claims', async () => {
+    const calls = []
+    const query = {}
+    for (const method of ['select', 'eq', 'ilike', 'neq', 'gte', 'lte']) {
+      query[method] = (...args) => { calls.push([method, ...args]); return query }
+    }
+    query.limit = async () => ({
+      data: [{ service_date: '2026-12-03' }, { service_date: '2026-12-01' }, { service_date: '2026-12-03' }],
+      error: null,
+    })
+    const { ctx, requireClaimsAccess } = makeContext(
+      { patientId: CLAIM, insuranceProvider: '100%_Care', monthStart: '2026-12-01', monthEnd: '2026-12-31' },
+      { allowed: false }
+    )
+    ctx.client.from = () => query
+    await expect(handleInsuranceAction('get_insurance_patient_visits', ctx)).resolves.toEqual({ visitDays: ['2026-12-01', '2026-12-03'] })
+    expect(requireClaimsAccess).not.toHaveBeenCalled()
+    expect(calls).toContainEqual(['neq', 'claim_status', 'rejected'])
+    const slash = String.fromCharCode(92)
+    expect(calls).toContainEqual(['ilike', 'insurance_provider', `100${slash}%${slash}_Care`])
+    ctx.payload = { patientId: 'bad', insuranceProvider: 'A', monthStart: '2026-12-01', monthEnd: '2026-12-31' }
+    await expect(handleInsuranceAction('get_insurance_patient_visits', ctx)).rejects.toThrow(/not valid/)
+  })
+
+  it('saves and validates the visits allowed per month', async () => {
+    const saved = []
+    const query = {
+      insert: (rows) => { saved.push(rows[0]); return query },
+      select: () => query,
+      single: async () => ({ data: { id: 'p-1' }, error: null }),
+    }
+    const { ctx } = makeContext({ provider: { name: 'Apex Care', maxVisitsPerMonth: '3' } })
+    ctx.client.from = () => query
+    await handleInsuranceAction('save_insurance_provider', ctx)
+    expect(saved[0].max_visits_per_month).toBe(3)
+    ctx.payload = { provider: { name: 'Apex Care', maxVisitsPerMonth: '' } }
+    await handleInsuranceAction('save_insurance_provider', ctx)
+    expect(saved[1].max_visits_per_month).toBeNull()
+    for (const bad of ['0', '32', '2.5', 'abc']) {
+      ctx.payload = { provider: { name: 'Apex Care', maxVisitsPerMonth: bad } }
+      await expect(handleInsuranceAction('save_insurance_provider', ctx)).rejects.toThrow(/whole number from 1 to 31/)
     }
   })
 

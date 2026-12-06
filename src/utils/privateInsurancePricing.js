@@ -4,7 +4,8 @@
 // agreed price when the pharmacy has recorded one for that insurer, otherwise the normal selling price. When the
 // insurer's price is lower than the selling price the patient pays the difference. An insurer price above the
 // selling price is capped at the selling price (an insurer never pays more than the bill). When the insurer has a
-// per-visit limit the insurer's share is capped at the limit and the rest moves to the patient.
+// per-visit limit the insurer's share is capped at the limit and the rest moves to the patient. When the insurer
+// allows only a set number of visits a month and the patient has used them all, the insurer covers nothing.
 
 const money = (value) => Math.round((Number(value) || 0) * 100) / 100
 
@@ -47,14 +48,40 @@ export const findInsurerUnitPrice = (priceIndex, item) => {
 }
 
 /**
+ * Whether a patient has used up the insurer's visits for the month. Two sales on one day are one visit, so a patient
+ * who has already been covered today is not turned away. Returns null when the insurer has no monthly limit or the
+ * patient's visits are not known (for example the till is offline).
+ */
+export const getMonthlyVisitStatus = (insurer, today) => {
+  const allowed = Number(insurer?.max_visits_per_month)
+  if (!Number.isInteger(allowed) || allowed < 1) return null
+  if (!Array.isArray(insurer?.visit_days)) return { allowed, known: false, used: null, exhausted: false }
+  const days = [...new Set(insurer.visit_days.map((day) => String(day).slice(0, 10)))]
+  const visitedToday = Boolean(today) && days.includes(String(today).slice(0, 10))
+  const used = days.length
+  return { allowed, known: true, used, visitedToday, exhausted: !visitedToday && used >= allowed }
+}
+
+/** First and last day of the month containing the given YYYY-MM-DD date. */
+export const getMonthBounds = (dateKey) => {
+  const match = /^([0-9]{4})-([0-9]{2})-[0-9]{2}/.exec(String(dateKey || ''))
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return { monthStart: `${match[1]}-${match[2]}-01`, monthEnd: `${match[1]}-${match[2]}-${String(lastDay).padStart(2, '0')}` }
+}
+
+/**
  * Works out the insurer's share and the patient's share of a Private Insurance sale.
  *
  * @param {object} input
  * @param {Array<{drugId?:string,name:string,quantity:number,price:number}>} input.items selling-price lines
  * @param {number} [input.billTotal] the sale total after any discount (defaults to the sum of the lines)
- * @param {object|null} [input.insurer] { name, per_visit_limit, prices: [{ drug_id, medicine_name, price }] }
+ * @param {object|null} [input.insurer] { name, per_visit_limit, max_visits_per_month, visit_days, prices: [...] }
+ * @param {string} [input.today] the sale date (YYYY-MM-DD), used for the monthly visit check
  */
-export const calculatePrivateInsuranceCover = ({ items = [], billTotal, insurer = null } = {}) => {
+export const calculatePrivateInsuranceCover = ({ items = [], billTotal, insurer = null, today } = {}) => {
   const priceIndex = insurer ? buildPriceIndex(insurer.prices || []) : null
   const lines = items.map((item) => {
     const quantity = Math.max(0, Number(item.quantity) || 0)
@@ -87,7 +114,10 @@ export const calculatePrivateInsuranceCover = ({ items = [], billTotal, insurer 
   const coverBeforeLimit = Math.min(insurerPriceTotal, bill)
   const limit = Number(insurer?.per_visit_limit)
   const hasLimit = Number.isFinite(limit) && limit > 0
-  const insuranceCover = money(hasLimit ? Math.min(coverBeforeLimit, limit) : coverBeforeLimit)
+  const visitStatus = getMonthlyVisitStatus(insurer, today)
+  const visitsExhausted = Boolean(visitStatus?.exhausted)
+  const coverAfterLimit = money(hasLimit ? Math.min(coverBeforeLimit, limit) : coverBeforeLimit)
+  const insuranceCover = visitsExhausted ? 0 : coverAfterLimit
   const limitApplied = hasLimit && coverBeforeLimit > limit + 0.004
   const amountOverLimit = limitApplied ? money(coverBeforeLimit - limit) : 0
 
@@ -101,6 +131,9 @@ export const calculatePrivateInsuranceCover = ({ items = [], billTotal, insurer 
     perVisitLimit: hasLimit ? money(limit) : null,
     limitApplied,
     amountOverLimit,
+    visitStatus,
+    visitsExhausted,
+    amountNotCoveredByVisits: visitsExhausted ? coverAfterLimit : 0,
     insurerHasPrices: Boolean(priceIndex && (priceIndex.byDrugId.size || priceIndex.byName.size)),
   }
 }

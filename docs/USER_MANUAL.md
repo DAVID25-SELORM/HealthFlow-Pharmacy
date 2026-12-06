@@ -66,7 +66,7 @@ fast.
 **Set up insurers (Claims > Insurers).** The page lists HealthFlow's standard insurers and any you have added; use
 *Find an insurer* to search. An insurer marked *Not set up* is covered at normal prices with no limit: click it and
 press *Set up* to give it a limit or prices (its name is filled in for you). Click a set-up insurer and press
-*Edit insurer* to change its limit. Use *Add insurer* only for an insurer that is not on the list. For each one you can enter a **per-visit limit** and an **agreed price list**: type prices one at a time, or
+*Edit insurer* to change its limit. Use *Add insurer* only for an insurer that is not on the list. For each one you can enter a **per-visit limit**, the **visits allowed per month** (for example 2 or 3) and an **agreed price list**: type prices one at a time, or
 **Import from Excel or CSV** (columns headed *Medicine* and *Price*; *Download template* gives an example). Choose
 *Add to the current list* or *Replace the whole list*. Insurers you do not set up are covered at normal prices with
 no limit. An insurer's name cannot be changed after it is added, because patients and claims use it; switch an old
@@ -74,8 +74,11 @@ one off instead.
 
 **At the till.** Choose the patient and *Private Insurance*. The patient's bill is your normal selling price. The
 insurer covers its agreed price where one is listed, otherwise the normal price, and the patient pays any
-difference. If the insurer has a per-visit limit, it pays up to the limit and the patient pays the rest. The till
-shows how the split was reached. You can still change the cover by hand; the claim records that it was changed.
+difference. If the insurer has a per-visit limit, it pays up to the limit and the patient pays the rest. If the insurer allows
+only a few visits a month, the till counts the days this patient was already covered by that insurer this month
+(two sales on one day are one visit). Once they have used every visit, the insurer covers nothing and the patient
+pays the full bill; if the till cannot check (for example the internet is down) it says so and covers as normal,
+so check before you sell. The till shows how the split was reached. You can still change the cover by hand; the claim records that it was changed.
 
 **Billing (Claims > Insurance Billing).**
 

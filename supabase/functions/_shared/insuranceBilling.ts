@@ -4,6 +4,7 @@
 
 export const INSURANCE_ACTIONS = [
   'get_insurance_providers',
+  'get_insurance_patient_visits',
   'save_insurance_provider',
   'save_insurance_provider_prices',
   'delete_insurance_provider_price',
@@ -23,7 +24,7 @@ export const isInsuranceAction = (action: string): action is InsuranceAction =>
   (INSURANCE_ACTIONS as readonly string[]).includes(action)
 
 // Reading the insurer setup is needed by every cashier at the till; everything else is claims work.
-const ACTIONS_OPEN_TO_ALL_STAFF = new Set<string>(['get_insurance_providers'])
+const ACTIONS_OPEN_TO_ALL_STAFF = new Set<string>(['get_insurance_providers', 'get_insurance_patient_visits'])
 
 type QueryResult = { data: unknown; error: { message?: string; code?: string } | null }
 // deno-lint-ignore no-explicit-any
@@ -92,7 +93,7 @@ const unwrap = <T>(result: QueryResult, fallbackMessage: string): T => {
 const rpc = async <T>(ctx: InsuranceContext, fn: string, args: Record<string, unknown>) =>
   unwrap<T>(await ctx.client.rpc(fn, { p_org: ctx.organizationId, p_actor: ctx.requesterId, ...args }), 'The billing step could not be completed.')
 
-export const PROVIDER_SELECT = 'id, name, per_visit_limit, is_active, notes, updated_at, insurance_provider_prices (id, medicine_name, medicine_key, drug_id, price, updated_at)'
+export const PROVIDER_SELECT = 'id, name, per_visit_limit, max_visits_per_month, is_active, notes, updated_at, insurance_provider_prices (id, medicine_name, medicine_key, drug_id, price, updated_at)'
 
 const CLAIM_LINE_FIELDS = 'id, drug_id, drug_name, quantity, unit_price, total_price'
 export const TO_BILL_CLAIM_SELECT = `id, claim_number, patient_id, patient_name, insurance_provider, insurance_id, service_date, total_amount, claim_status, billing_stage, notes, branch_id, claim_items (${CLAIM_LINE_FIELDS}), patients (phone), branches (id, name)`
@@ -119,9 +120,18 @@ const saveProvider = async (ctx: InsuranceContext) => {
   const perVisitLimit = limitInput === null || limitInput === undefined || text(limitInput) === ''
     ? null
     : money(limitInput, 'Per-visit limit')
+  const visitsInput = input.maxVisitsPerMonth ?? input.max_visits_per_month
+  let maxVisitsPerMonth: number | null = null
+  if (visitsInput !== null && visitsInput !== undefined && text(visitsInput) !== '') {
+    maxVisitsPerMonth = Number(visitsInput)
+    if (!Number.isInteger(maxVisitsPerMonth) || maxVisitsPerMonth < 1 || maxVisitsPerMonth > 31) {
+      throw new Error('Visits allowed per month must be a whole number from 1 to 31.')
+    }
+  }
   const record = {
     name,
     per_visit_limit: perVisitLimit,
+    max_visits_per_month: maxVisitsPerMonth,
     is_active: input.isActive === undefined ? true : Boolean(input.isActive),
     notes: text(input.notes) || null,
     updated_by: ctx.requesterId,
@@ -187,6 +197,31 @@ const deletePrice = async (ctx: InsuranceContext) => {
     'Unable to remove the price.'
   )
   return { removed: priceId }
+}
+
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, (char) => `\\${char}`)
+
+// The days this month on which the patient already had a visit covered by this insurer. Rejected claims do not
+// count as a visit. Two sales on one day are one visit, so the till compares days, not claims.
+const getPatientVisits = async (ctx: InsuranceContext) => {
+  const patientId = requireId(ctx.payload.patientId, 'Patient')
+  const insurer = requireText(ctx.payload.insuranceProvider, 'Insurer')
+  const monthStart = requireDate(ctx.payload.monthStart, 'Month start')
+  const monthEnd = requireDate(ctx.payload.monthEnd, 'Month end')
+  if (monthEnd < monthStart) throw new Error('Month end must not be before the month start.')
+  const rows = unwrap<{ service_date: string }[]>(
+    await ctx.client.from('claims').select('service_date')
+      .eq('organization_id', ctx.organizationId)
+      .eq('patient_id', patientId)
+      .ilike('insurance_provider', escapeLike(insurer))
+      .neq('claim_status', 'rejected')
+      .gte('service_date', monthStart)
+      .lte('service_date', monthEnd)
+      .limit(500),
+    "Unable to check the patient's visits."
+  )
+  const visitDays = [...new Set((rows || []).map((row) => String(row.service_date).slice(0, 10)))].sort()
+  return { visitDays }
 }
 
 const getWorkspace = async (ctx: InsuranceContext) => {
@@ -263,6 +298,8 @@ export const handleInsuranceAction = async (action: InsuranceAction, ctx: Insura
   switch (action) {
     case 'get_insurance_providers':
       return { providers: await getProviders(ctx) }
+    case 'get_insurance_patient_visits':
+      return await getPatientVisits(ctx)
     case 'save_insurance_provider':
       return await saveProvider(ctx)
     case 'save_insurance_provider_prices':
