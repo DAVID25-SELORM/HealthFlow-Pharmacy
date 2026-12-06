@@ -1,9 +1,9 @@
 {
-  "version": "1.4.3",
-  "releaseNotes": "Adds complete on-demand patient medication history for sales, insurance claims, and matching NHIS visits with prescribed and served quantities and serving status. Includes the complete seven-day production rollup from 1.4.2.",
+  "version": "1.5.25",
+  "releaseNotes": "Offline servers now copy the NHIA settings from the cloud once, so the Generate/Validate CC Code button appears. The About card shows the installed version. Fixes the Cloud Setup Required screen from 1.5.23.",
   "channel": "stable",
-  "sha256": "fcc51fc9fc96d0eb84ec19ad57a5dd9b9c0b3298b225d3162c1282b2b67be64f",
-  "publishedAt": "2026-07-01T20:28:54.2455315Z",
-  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.4.3.zip",
-  "signature": "lqr+c58NeNkH3ZEDTDp4xDbs6lvJbHBt3fTttbCxyCVXR2DtjwOB4m9EPPXK0hCqmpQYbgdK4MiCAuoth4v6Ag=="
+  "sha256": "4c40c9876f69a824171d66b770d3aafa74b3ce288bf026af3e7740e30ebbc121",
+  "publishedAt": "2026-12-06T21:10:36.3977626Z",
+  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.25.zip",
+  "signature": "Pw6ZlhJpflHSdBcOSKLwpkhA8g9c5YQbVYhydZXCuoOu2CrX8WXqiUogGiy5mJjeRM7bFNBOAFiJRk2M+05xAQ=="
 }
