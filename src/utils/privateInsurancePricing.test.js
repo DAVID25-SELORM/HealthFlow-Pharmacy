@@ -3,6 +3,7 @@ import {
   buildPrivateInsuranceClaimItems,
   calculatePrivateInsuranceCover,
   findInsurerConfig,
+  getMonthBounds,
   normalizeMedicineKey,
 } from './privateInsurancePricing'
 
@@ -120,5 +121,50 @@ describe('private insurance claim lines', () => {
     const half = buildPrivateInsuranceClaimItems(cover, 35)
     expect(half.reduce((sum, item) => sum + item.quantity * item.price, 0)).toBeCloseTo(35, 2)
     expect(buildPrivateInsuranceClaimItems(cover, 0)).toEqual([])
+  })
+})
+
+describe('monthly visit limit', () => {
+  const insurer = { name: 'Apex', max_visits_per_month: 2, prices: [] }
+  const today = '2026-12-10'
+
+  it('covers the visit while the patient is within the allowed visits', () => {
+    const cover = calculatePrivateInsuranceCover({ items, insurer: { ...insurer, visit_days: ['2026-12-01'] }, today })
+    expect(cover.visitsExhausted).toBe(false)
+    expect(cover.insuranceCover).toBe(70)
+    expect(cover.visitStatus).toMatchObject({ allowed: 2, used: 1, known: true })
+  })
+
+  it('covers nothing once the patient has used every visit this month', () => {
+    const cover = calculatePrivateInsuranceCover({ items, insurer: { ...insurer, visit_days: ['2026-12-01', '2026-12-03'] }, today })
+    expect(cover.visitsExhausted).toBe(true)
+    expect(cover.insuranceCover).toBe(0)
+    expect(cover.patientPays).toBe(70)
+    expect(cover.amountNotCoveredByVisits).toBe(70)
+  })
+
+  it('treats a second sale on a day the patient was already covered as the same visit', () => {
+    const cover = calculatePrivateInsuranceCover({ items, insurer: { ...insurer, visit_days: ['2026-12-01', today] }, today })
+    expect(cover.visitsExhausted).toBe(false)
+    expect(cover.insuranceCover).toBe(70)
+  })
+
+  it('does not block cover when the visits are not known', () => {
+    const cover = calculatePrivateInsuranceCover({ items, insurer, today })
+    expect(cover.visitStatus).toMatchObject({ allowed: 2, known: false })
+    expect(cover.visitsExhausted).toBe(false)
+    expect(cover.insuranceCover).toBe(70)
+  })
+
+  it('ignores the rule when the insurer has no monthly limit', () => {
+    const cover = calculatePrivateInsuranceCover({ items, insurer: { name: 'Apex', visit_days: ['a', 'b', 'c'] }, today })
+    expect(cover.visitStatus).toBeNull()
+    expect(cover.insuranceCover).toBe(70)
+  })
+
+  it('finds the first and last day of the month', () => {
+    expect(getMonthBounds('2026-02-15')).toEqual({ monthStart: '2026-02-01', monthEnd: '2026-02-28' })
+    expect(getMonthBounds('2028-02-15').monthEnd).toBe('2028-02-29')
+    expect(getMonthBounds('2026-12-10')).toEqual({ monthStart: '2026-12-01', monthEnd: '2026-12-31' })
   })
 })

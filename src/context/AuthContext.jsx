@@ -329,8 +329,14 @@ const hasPasswordRecoveryHint = () => {
   )
 }
 
+// Opening a reset link makes Supabase announce the new session as SIGNED_IN as well as PASSWORD_RECOVERY. While the
+// page is still on the reset link, every one of those announcements belongs to the password-reset flow. Treating a
+// SIGNED_IN as an ordinary sign-in would run the staff-profile checks and sign the person straight back out (for
+// example when the profile is switched off or not loaded), leaving the reset form with no session to save a password to.
+const RECOVERY_FLOW_EVENTS = new Set(['BOOTSTRAP', 'INITIAL_SESSION', 'SIGNED_IN', 'TOKEN_REFRESHED', 'USER_UPDATED'])
+
 const isPasswordRecoveryEvent = (event) =>
-  event === 'PASSWORD_RECOVERY' || (hasPasswordRecoveryHint() && event === 'BOOTSTRAP')
+  event === 'PASSWORD_RECOVERY' || (hasPasswordRecoveryHint() && RECOVERY_FLOW_EVENTS.has(event))
 
 const getPasswordRecoveryCode = () => {
   if (typeof window === 'undefined') {

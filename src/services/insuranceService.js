@@ -59,6 +59,18 @@ export const getInsuranceProviders = async ({ organizationId } = {}) => {
   return { providers: cached?.providers || [], fromCache: true, savedAt: cached?.savedAt || null }
 }
 
+/** The days this month on which a patient already had a visit covered by this insurer. */
+export const getInsurancePatientVisits = async ({ patientId, insuranceProvider, monthStart, monthEnd }) => {
+  const response = await invokeTierAccess({
+    action: 'get_insurance_patient_visits',
+    patientId,
+    insuranceProvider,
+    monthStart,
+    monthEnd,
+  })
+  return Array.isArray(response?.visitDays) ? response.visitDays : []
+}
+
 export const saveInsuranceProvider = async (provider) => {
   requireInternet('Saving an insurer')
   const response = await invokeTierAccess({ action: 'save_insurance_provider', provider })
@@ -70,6 +82,7 @@ export const saveInsuranceProvider = async (provider) => {
     details: {
       name: provider?.name,
       per_visit_limit: provider?.perVisitLimit ?? null,
+      max_visits_per_month: provider?.maxVisitsPerMonth ?? null,
       is_active: provider?.isActive !== false,
     },
   })

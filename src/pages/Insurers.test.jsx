@@ -37,11 +37,12 @@ describe('Insurers', () => {
     fireEvent.click(glico)
     fireEvent.click(screen.getByRole('button', { name: 'Set up GLICO Healthcare' }))
     expect(screen.getByDisplayValue('GLICO Healthcare')).toBeTruthy()
-    fireEvent.change(screen.getByPlaceholderText('Leave empty if none'), { target: { value: '300' } })
+    fireEvent.change(screen.getByLabelText(/Per-visit limit/), { target: { value: '300' } })
+    fireEvent.change(screen.getByLabelText(/Visits allowed per month/), { target: { value: '3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save insurer' }))
 
     await waitFor(() => expect(mocks.saveInsuranceProvider).toHaveBeenCalledWith(expect.objectContaining({
-      id: undefined, name: 'GLICO Healthcare', perVisitLimit: '300',
+      id: undefined, name: 'GLICO Healthcare', perVisitLimit: '300', maxVisitsPerMonth: '3',
     })))
     expect(mocks.notify).toHaveBeenCalledWith('Insurer added.', 'success')
   })
