@@ -4,6 +4,7 @@ import { createId, db, getBranchMeta, getDatabaseStatus, nowIso, setBranchMeta }
 import { getSyncStatus } from './supabaseSync.js'
 import { getUpdateStatus } from './updateManager.js'
 import { getPublicTlsStatus, inspectTlsRuntime } from './tlsSettings.js'
+import { isOfflinePasswordLoginEnabled } from './offlineAuthRepository.js'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -37,8 +38,9 @@ export const getOfflineReadiness = ({ frontendIndex }) => {
   const operationalPulledAt = getBranchMeta('operational_data_last_pulled_at')
   const tls = getPublicTlsStatus(inspectTlsRuntime())
   const staff = db.prepare(`SELECT COUNT(*) AS active,
-    SUM(CASE WHEN offline_access_enabled = 1 AND offline_pin_hash IS NOT NULL AND offline_pin_salt IS NOT NULL THEN 1 ELSE 0 END) AS pin_ready
-    FROM users WHERE is_active = 1`).get()
+    SUM(CASE WHEN (offline_access_enabled = 1 AND offline_pin_hash IS NOT NULL AND offline_pin_salt IS NOT NULL)
+      OR (? = 1 AND offline_access_revoked = 0 AND offline_password_hash IS NOT NULL AND offline_password_salt IS NOT NULL) THEN 1 ELSE 0 END) AS pin_ready
+    FROM users WHERE is_active = 1`).get(isOfflinePasswordLoginEnabled() ? 1 : 0)
   const latestBackup = database.latestBackups?.[0] || null
   const inventory = freshness(inventoryPulledAt, 15 * MINUTE, 'inventory')
   const staffSnapshot = freshness(operationalPulledAt, 6 * HOUR, 'staff')

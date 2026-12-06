@@ -114,7 +114,7 @@ describe('Offline Mode guide', () => {
     show(readyInput(), { staff: [{ id: 'staff-1', fullName: 'Amina', offlineAccessEnabled: true, offlinePinEnrolled: false }] })
     fireEvent.click(screen.getByRole('button', { name: 'View Staff' }))
     expect(screen.getByText(/For a new staff member/)).toBeInTheDocument()
-    expect(screen.getByText('Amina: PIN Required')).toBeInTheDocument()
+    expect(screen.getByText('Amina: Sign in online once, or set a PIN')).toBeInTheDocument()
   })
 
   it('uses a concise readiness dashboard and keeps an unreachable configured computer unknown', () => {

@@ -63,6 +63,50 @@ describe('branchServerApi', () => {
     })
   })
 
+  describe('remembering the password for offline sign-in', () => {
+    const connect = () => {
+      window.__HEALTHFLOW_BRANCH_SERVER__ = { enabled: true, url: window.location.origin, token: '' }
+      window.localStorage.setItem('healthflow.workstation.id', 'invented-computer')
+      window.localStorage.setItem('healthflow.workstation.secret', 'invented-computer-secret')
+    }
+
+    it('hands the password and cloud session to the branch server and reports whether it was stored', async () => {
+      connect()
+      const fetchMock = vi.fn(async () => new Response('{"data":{"stored":true,"reason":""}}', { status: 200 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const { syncBranchOfflinePassword } = await importBranchServerApi()
+
+      await expect(syncBranchOfflinePassword({ accessToken: 'cloud-token', password: 'Right-password-1' })).resolves.toBe(true)
+
+      const [, options] = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/auth/offline-password/sync'))
+      expect(options.method).toBe('POST')
+      expect(options.headers.Authorization).toBe('Bearer cloud-token')
+      expect(JSON.parse(options.body).password).toBe('Right-password-1')
+    })
+
+    it('never throws and does nothing when there is no branch server, token or password', async () => {
+      const fetchMock = vi.fn(async () => new Response('{}', { status: 500 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const { syncBranchOfflinePassword } = await importBranchServerApi()
+
+      await expect(syncBranchOfflinePassword({ accessToken: 'cloud-token', password: 'Right-password-1' })).resolves.toBe(false)
+      connect()
+      await expect(syncBranchOfflinePassword({ accessToken: '', password: 'Right-password-1' })).resolves.toBe(false)
+      await expect(syncBranchOfflinePassword({ accessToken: 'cloud-token', password: '' })).resolves.toBe(false)
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/offline-password/sync'))).toBe(false)
+
+      await expect(syncBranchOfflinePassword({ accessToken: 'cloud-token', password: 'Right-password-1' })).resolves.toBe(false)
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/auth/offline-password/sync'))).toBe(true)
+    })
+
+    it('reports false when the branch server declines to store it', async () => {
+      connect()
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('{"data":{"stored":false,"reason":"revoked"}}', { status: 200 })))
+      const { syncBranchOfflinePassword } = await importBranchServerApi()
+      await expect(syncBranchOfflinePassword({ accessToken: 'cloud-token', password: 'Right-password-1' })).resolves.toBe(false)
+    })
+  })
+
   it('does not treat a browser that is not registered as connected', async () => {
     window.__HEALTHFLOW_BRANCH_SERVER__ = { enabled: true, url: window.location.origin, token: '' }
 

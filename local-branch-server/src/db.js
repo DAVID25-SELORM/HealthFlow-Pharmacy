@@ -252,6 +252,12 @@ ensureColumn('users', 'offline_pin_hash', 'TEXT')
 ensureColumn('users', 'offline_pin_updated_at', 'TEXT')
 ensureColumn('users', 'offline_failed_attempts', 'INTEGER NOT NULL DEFAULT 0')
 ensureColumn('users', 'offline_locked_until', 'TEXT')
+// Offline sign-in with the person's normal password (a salted scrypt verifier, never the password itself).
+ensureColumn('users', 'offline_password_salt', 'TEXT')
+ensureColumn('users', 'offline_password_hash', 'TEXT')
+ensureColumn('users', 'offline_password_updated_at', 'TEXT')
+// Set when an administrator switches a person's offline access off, so password sign-in stays off for them.
+ensureColumn('users', 'offline_access_revoked', 'INTEGER NOT NULL DEFAULT 0')
 ensureColumn('sync_outbox', 'last_error_code', 'TEXT')
 ensureColumn('sync_outbox', 'failure_category', 'TEXT')
 ensureColumn('sync_outbox', 'last_error_at', 'TEXT')

@@ -400,6 +400,40 @@ export const signInToBranchOffline = async ({ email, pin, activeRole = '' }) => 
   return response.data
 }
 
+/**
+ * After an online sign-in, lets the pharmacy's branch server remember the password so the same email and password
+ * work when the internet is down. Best effort: it never throws, because a failure here must not stop a sign-in.
+ * Returns true when the branch server stored it.
+ */
+export const syncBranchOfflinePassword = async ({ accessToken, password }) => {
+  if (!accessToken || !password || !isBranchServerEnabled()) return false
+  try {
+    const response = await branchFetch('/api/auth/offline-password/sync', {
+      method: 'POST',
+      requireUserSession: false,
+      timeoutMs: 8000,
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ password, activeRole: getStoredActiveRole() }),
+    })
+    return response?.data?.stored === true
+  } catch {
+    return false
+  }
+}
+
+export const getBranchOfflinePasswordLogin = async () => {
+  const response = await branchFetch('/api/auth/offline-password-login', { method: 'GET' })
+  return response?.data?.enabled !== false
+}
+
+export const setBranchOfflinePasswordLogin = async (enabled) => {
+  const response = await branchFetch('/api/auth/offline-password-login', {
+    method: 'PATCH',
+    body: JSON.stringify({ enabled: enabled === true }),
+  })
+  return response?.data?.enabled !== false
+}
+
 export const enrollBranchOfflinePin = async (pin) => {
   const session = await getCurrentSupabaseSession()
   const response = await branchFetch('/api/auth/offline-pin/enroll', {

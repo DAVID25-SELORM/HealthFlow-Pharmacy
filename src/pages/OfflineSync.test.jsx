@@ -548,9 +548,9 @@ describe('OfflineSync branch registration', () => {
 
     renderAdvanced()
 
-    expect(await screen.findByText('1 Ready. 1 Need PIN')).toBeInTheDocument()
+    expect(await screen.findByText('1 Ready. 1 need to sign in online once')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'View Staff' }))
-    expect(screen.getByText(/Needs PIN: PIN Required/)).toBeInTheDocument()
+    expect(screen.getByText(/Needs PIN: Sign in online once, or set a PIN/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Test Offline Mode' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: 'Advanced / Technical Details' }))
     expect(screen.getByText('Internet required:')).toBeInTheDocument()

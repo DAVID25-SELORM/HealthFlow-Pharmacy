@@ -55,13 +55,13 @@ export default function OfflineModeGuide({ summary: s, loading, busy, canManage,
     </div>}
     {s.connected && <section className="offline-guide-panel">
       <h3>Staff Offline Access</h3>
-      <p>{s.staffReady == null ? 'Staff readiness has not been checked.' : `${s.staffReady} Ready${s.staffMissing ? `. ${s.staffMissing} Need PIN` : ''}`}</p>
+      <p>{s.staffReady == null ? 'Staff readiness has not been checked.' : `${s.staffReady} Ready${s.staffMissing ? `. ${s.staffMissing} need to sign in online once` : ''}`}</p>
       {canManage && <button className="btn btn-outline" onClick={() => setStaffOpen(!staffOpen)}>View Staff</button>}
       {staffOpen && <>{staff.filter((item) => item.isActive !== false).map((item) => {
         const locked = item.offlineLockedUntil && new Date(item.offlineLockedUntil) > new Date()
-        const state = locked ? 'Attention Required — temporarily locked' : item.offlineAccessEnabled && item.offlinePinEnrolled ? 'Ready' : item.offlineAccessEnabled ? 'PIN Required' : 'Offline Access Off'
+        const state = locked ? 'Attention Required — temporarily locked' : item.offlinePasswordReady || (item.offlineAccessEnabled && item.offlinePinEnrolled) ? 'Ready' : item.offlineAccessEnabled ? 'Sign in online once, or set a PIN' : 'Not ready: sign in online once'
         return <p key={item.id}>{item.fullName || item.full_name || item.email}: {state}</p>
-      })}<p>For a new staff member: create the account, turn Offline Access on, then have the staff member create their own 6–12 digit PIN. Test with a planned sign-in on an authorized workstation; it does not create a business record.</p><a className="btn btn-outline" href="/settings#offline-access">Manage Staff Access</a></>}
+      })}<p>For a new staff member: create the account while online, then have them sign in online once; after that their normal email and password also work offline. An offline PIN is optional. Test with a planned sign-in on an authorized workstation; it does not create a business record.</p><a className="btn btn-outline" href="/settings#offline-access">Manage Staff Access</a></>}
     </section>}
     {s.connected && <section className="offline-guide-panel">
       <h3>Workstations</h3>
