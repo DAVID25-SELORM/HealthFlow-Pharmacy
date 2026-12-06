@@ -1,9 +1,9 @@
 {
-  "version": "1.5.23",
-  "releaseNotes": "The About card in Settings now shows the installed version and points to Updates when a newer version is waiting.",
+  "version": "1.5.25",
+  "releaseNotes": "Offline servers now copy the NHIA settings from the cloud once, so the Generate/Validate CC Code button appears. The About card shows the installed version. Fixes the Cloud Setup Required screen from 1.5.23.",
   "channel": "stable",
-  "sha256": "eda86011d7bfd70ea7b8b69ad05d557e2b67ec7821febc45be90b0003b10d886",
-  "publishedAt": "2026-12-06T19:37:57.7968649Z",
-  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.23.zip",
-  "signature": "lqe0gzMFUKFVb7oxTgLMY3wqDWnrUuS/8iGpEvp09+TtkaYSmsCo82rvWgq86vGbG48g0A5+bp8xEtcrULcPDA=="
+  "sha256": "4c40c9876f69a824171d66b770d3aafa74b3ce288bf026af3e7740e30ebbc121",
+  "publishedAt": "2026-12-06T21:10:36.3977626Z",
+  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.25.zip",
+  "signature": "Pw6ZlhJpflHSdBcOSKLwpkhA8g9c5YQbVYhydZXCuoOu2CrX8WXqiUogGiy5mJjeRM7bFNBOAFiJRk2M+05xAQ=="
 }
