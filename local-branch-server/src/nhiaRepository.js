@@ -1559,7 +1559,7 @@ const validateNhiaSettingsForMode = (settings = {}) => {
   }
 }
 
-export const saveNhiaSettings = (settings = {}) => {
+export const saveNhiaSettings = (settings = {}, { fromCloud = false } = {}) => {
   const existing = resolveSettingsRow()
   const timestamp = nowIso()
   const credentialMode = normalizeCredentialMode(settings.credentialMode || settings.credential_mode)
@@ -1600,13 +1600,16 @@ export const saveNhiaSettings = (settings = {}) => {
     hasApiKey,
     hasApiSecret,
   })
-  validateNhiaSettingsForMode({
-    ...settings,
-    credentials,
-    hasApiKey,
-    hasApiSecret,
-    hasPassword: Boolean(normalizeText(credentials.password)),
-  })
+  // Settings copied from the cloud carry no secrets, so the credential checks are for hand-entered settings only.
+  if (!fromCloud) {
+    validateNhiaSettingsForMode({
+      ...settings,
+      credentials,
+      hasApiKey,
+      hasApiSecret,
+      hasPassword: Boolean(normalizeText(credentials.password)),
+    })
+  }
 
   const organizationId = normalizeText(settings.organizationId) || config.organizationId || null
   const branchId = normalizeText(settings.branchId) || config.branchId || null
@@ -1702,7 +1705,8 @@ export const saveNhiaSettings = (settings = {}) => {
   })
 
   const savedRow = selectSettings.get(organizationId, branchId) || selectAnySettings.get()
-  queueNhiaConfigSync(savedRow, timestamp)
+  // A copy that came from the cloud is never sent back to it.
+  if (!fromCloud) queueNhiaConfigSync(savedRow, timestamp)
   const saved = getNhiaSettings()
   logNhiaConfigEvent('save completed', {
     mode: saved?.mode || 'ONLINE_LOCAL_SYNC',
@@ -1714,6 +1718,53 @@ export const saveNhiaSettings = (settings = {}) => {
     hasApiSecret: saved?.hasApiSecret,
   })
   return saved
+}
+
+// Non-secret NHIA settings an offline server may copy from the cloud. Keys, secrets, passwords and user names are
+// deliberately absent.
+const CLOUD_COPY_NHIA_FIELDS = [
+  'facilityCode', 'providerId', 'providerNumber', 'hpn', 'hpCode', 'facilityType', 'pharmacyFacilityLevel',
+  'providerLevelCode', 'credentialCode', 'licenseNumber', 'accreditationExpiryDate', 'integrationMode',
+  'connectionProfile', 'validationMode', 'claimControlMode', 'sandboxBaseUrl', 'claimitSubmitBaseUrl', 'productionBaseUrl',
+  'schemeName', 'providerTypeDescription', 'providerClassLevel', 'pharmacyLevel', 'claimsOfficerName',
+  'admissionPaymentOption', 'claimitValidationEnabled', 'submitterId', 'apiBaseUrl', 'claimEndpointPath',
+  'claimSubmitEndpoint', 'claimValidationEndpointPath', 'ccEndpointPath', 'ccCodeEndpointPath',
+  'claimStatusEndpointPath', 'claimStatusEndpoint', 'memberLookupEndpointPath', 'memberLookupEndpoint',
+  'directApiEnabled', 'credentialMode', 'nhisMemberDigits', 'ghanaCardDigits', 'exportFormat', 'maxRetryAttempts',
+]
+
+// True while nobody has set up NHIA on this server: manual CC code entry and no address, path or key saved.
+const isNhiaSettingsUnconfigured = (row) =>
+  !row ||
+  (
+    (normalizeText(row.claim_control_mode) || 'manual') === 'manual' &&
+    !normalizeText(row.api_base_url) &&
+    !normalizeText(row.member_lookup_endpoint_path) &&
+    !normalizeText(row.production_base_url) &&
+    !row.api_key_encrypted &&
+    !row.api_secret_encrypted
+  )
+
+// Fills in an unconfigured offline server from the cloud settings. It never replaces anything an administrator has
+// already set on this server, never copies secrets and never queues the result for upload.
+export const seedNhiaSettingsFromCloud = (cloudSettings = {}) => {
+  const existing = resolveSettingsRow()
+  if (!isNhiaSettingsUnconfigured(existing)) {
+    return { applied: false, reason: 'already_configured' }
+  }
+  const incoming = cloudSettings && typeof cloudSettings === 'object' ? cloudSettings : {}
+  const copied = {}
+  for (const field of CLOUD_COPY_NHIA_FIELDS) {
+    if (incoming[field] !== undefined && incoming[field] !== null && incoming[field] !== '') {
+      copied[field] = incoming[field]
+    }
+  }
+  const mode = normalizeText(copied.claimControlMode)
+  if (!['claimit_bridge', 'direct_api'].includes(mode)) {
+    return { applied: false, reason: 'nothing_to_copy' }
+  }
+  saveNhiaSettings({ ...copied, mode: 'ONLINE_LOCAL_SYNC' }, { fromCloud: true })
+  return { applied: true, reason: '', claimControlMode: mode }
 }
 
 const mapClaimRow = (row) => ({

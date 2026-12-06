@@ -62,6 +62,7 @@ import {
   markNhiaClaimReady,
   repairMissingNhiaClaimIds,
   saveNhiaSettings,
+  seedNhiaSettingsFromCloud,
   submitNhiaDirectPayload,
   resumeNhiaClaimsStrandedByOutage,
   submitNhiaClaim,
@@ -1253,6 +1254,16 @@ app.get('/api/nhia-config', (_request, response) => {
 app.post('/api/nhia-config', requireBranchUserSession, requireBranchAdminAccess, (request, response, next) => {
   try {
     response.json({ data: saveNhiaSettings(request.body || {}) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+// An administrator's signed-in browser hands over the cloud's non-secret NHIA settings once, so a freshly installed
+// or updated offline server does not stay on manual CC code entry. Anything already set here is left alone.
+app.post('/api/nhia-config/seed-from-cloud', requireBranchUserSession, requireBranchAdminAccess, (request, response, next) => {
+  try {
+    response.json({ data: seedNhiaSettingsFromCloud(request.body || {}) })
   } catch (error) {
     next(error)
   }

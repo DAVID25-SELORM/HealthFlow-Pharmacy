@@ -38,6 +38,7 @@ import {
   getNhiaSettings as getBranchNhiaSettings,
   listBranchRecords,
   saveNhiaSettings as saveBranchNhiaSettings,
+  seedNhiaSettingsFromCloud as seedBranchNhiaSettingsFromCloud,
   shouldUseBranchServer,
   submitNhiaDirectPayload,
   updateBranchNhisClaimMedicines,
@@ -3979,6 +3980,45 @@ const loadHostedNhiaApiSettings = async ({ organizationId = '', mode = '', force
   return request
 }
 
+const NHIA_CLOUD_SEED_RETRY_MS = 5 * 60 * 1000
+const nhiaCloudSeedAttempts = new Map()
+
+// Reads the settings exactly as the offline server holds them. Normalised settings are not used for this check
+// because they fill in standard NHIA addresses even when nothing was ever saved.
+const isNhiaConfigUnconfigured = (config) =>
+  !config ||
+  (
+    (normalizeText(config.claimControlMode || config.claim_control_mode) || 'manual') === 'manual' &&
+    !normalizeText(config.apiBaseUrl || config.api_base_url) &&
+    !normalizeText(config.memberLookupEndpointPath || config.member_lookup_endpoint_path) &&
+    !normalizeText(config.claimitSubmitBaseUrl || config.claimit_submit_base_url || config.productionBaseUrl) &&
+    !config.hasApiKey &&
+    !config.hasApiSecret
+  )
+
+// An offline server starts on manual CC code entry. When an administrator opens NHIS while the internet is up and
+// the server has no NHIA setup of its own, copy the cloud's non-secret settings over once. Best effort: any failure
+// leaves the local settings exactly as they were.
+const seedLocalNhiaSettingsFromCloud = async ({ organizationId, localSettings, mode }) => {
+  if (mode !== 'ONLINE_LOCAL_SYNC' || !isNhiaConfigUnconfigured(localSettings)) return null
+  const key = organizationId || 'default'
+  const lastAttempt = nhiaCloudSeedAttempts.get(key) || 0
+  if (Date.now() - lastAttempt < NHIA_CLOUD_SEED_RETRY_MS) return null
+  nhiaCloudSeedAttempts.set(key, Date.now())
+  try {
+    const response = await invokeTierAccess({ action: 'get_nhia_api_settings', organizationId })
+    const hosted = response?.settings
+    if (!hosted) return null
+    const cloudConfig = normalizeNhiaConfig(hosted, { mode, source: 'cloud_supabase', organizationId })
+    if ((normalizeText(cloudConfig.claimControlMode) || 'manual') === 'manual') return null
+    const result = await seedBranchNhiaSettingsFromCloud(cloudConfig)
+    if (!result?.applied) return null
+    return await getBranchNhiaSettings()
+  } catch {
+    return null
+  }
+}
+
 export const getNhiaApiSettings = async (options = {}) => {
   const organizationId = normalizeText(options.organizationId || options.organization_id)
   const forceRefresh = Boolean(options.forceRefresh || options.force_refresh || options.bypassCache || options.bypass_cache)
@@ -3986,7 +4026,13 @@ export const getNhiaApiSettings = async (options = {}) => {
 
   if (mode === 'ONLINE_LOCAL_SYNC' || mode === 'OFFLINE_LOCAL') {
     try {
-      const localSettings = await getBranchNhiaSettings()
+      let localSettings = await getBranchNhiaSettings()
+      const seededSettings = await seedLocalNhiaSettingsFromCloud({
+        organizationId,
+        localSettings,
+        mode,
+      })
+      if (seededSettings) localSettings = seededSettings
       const nhiaConfig = normalizeNhiaConfig(localSettings, {
         mode,
         source: 'local_branch_server',
