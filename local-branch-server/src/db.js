@@ -219,6 +219,23 @@ const ensureColumn = (table, column, definition) => {
   }
 }
 
+// Take a safety copy once, before the first start on a version that adds shift syncing.
+if (
+  fs.existsSync(config.sqlitePath) &&
+  db.prepare('PRAGMA table_info(local_pos_sessions)').all().length > 0 &&
+  !db.prepare('PRAGMA table_info(local_pos_sessions)').all().some((column) => column.name === 'sync_status')
+) {
+  try {
+    backupDatabase('before-shift-sync-upgrade')
+  } catch (error) {
+    console.error('Could not take the pre-upgrade backup:', error?.message || error)
+  }
+}
+ensureColumn('local_pos_sessions', 'sync_status', "TEXT NOT NULL DEFAULT 'pending'")
+ensureColumn('local_pos_sessions', 'synced_at', 'TEXT')
+ensureColumn('local_pos_sessions', 'last_sync_error', 'TEXT')
+ensureColumn('local_pos_sessions', 'closed_by', 'TEXT')
+ensureColumn('local_pos_sessions', 'updated_at', 'TEXT')
 ensureColumn('drugs', 'brand_name', 'TEXT')
 // OFFLINE-STOCK: the cloud snapshot sends these; without them offline shows no supplier and different low-stock results.
 ensureColumn('drugs', 'supplier', 'TEXT')

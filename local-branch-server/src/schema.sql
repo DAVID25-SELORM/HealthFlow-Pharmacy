@@ -198,6 +198,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_local_pos_sessions_one_open_per_user
   ON local_pos_sessions(user_id)
   WHERE status = 'open';
 
+CREATE TABLE IF NOT EXISTS local_pos_cash_movements (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  organization_id TEXT,
+  branch_id TEXT NOT NULL,
+  movement_type TEXT NOT NULL,
+  source_type TEXT NOT NULL DEFAULT 'manual',
+  source_id TEXT,
+  amount REAL NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+  description TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  sync_status TEXT NOT NULL DEFAULT 'pending',
+  synced_at TEXT,
+  last_sync_error TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_local_pos_cash_movements_session
+  ON local_pos_cash_movements(session_id);
+
 CREATE TABLE IF NOT EXISTS sale_items (
   id TEXT PRIMARY KEY,
   sale_id TEXT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,

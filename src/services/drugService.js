@@ -3,8 +3,8 @@ import { createCoalescedCloudRead } from '../utils/coalesceCloudRead'
 import { assertNonNegativeNumber, assertRequiredText, normalizeText, sanitizeSearchTerm } from '../utils/validation'
 import { invokeTierAccess } from './tierAccessService'
 import { dispatchBranchTransfer } from './branchTransferService'
-import { getBranchInventory } from './branchServerApi'
-import { routeRead } from './apiRouter'
+import { createBranchDrug, getBranchInventory, updateBranchDrug } from './branchServerApi'
+import { routeRead, routeWrite } from './apiRouter'
 // ✅ NHIS PHARMACY LEVEL PATCH START
 import { normalizeMedicineAccessLevel, normalizePharmacyLevel } from '../utils/nhisPharmacyLevel'
 // ✅ NHIS PHARMACY LEVEL PATCH END
@@ -261,40 +261,52 @@ export const getDrugById = async (id) => {
   return data
 }
 
+const fromBranchDrug = (row) => row && ({
+  ...row,
+  is_nhis_listed: Boolean(row.is_nhis_listed),
+  sale_on_return: Boolean(row.sale_on_return),
+})
+
 // Add new drug
 export const addDrug = async (drugData) => {
   const name = assertSafeDrugName(drugData.name)
   const batchNumber = normalizeText(drugData.batchNumber) || null
 
-  const response = await invokeTierAccess({
-    action: 'create_drug',
-    drug: {
-      name,
-      batchNumber,
-      expiryDate: drugData.expiryDate,
-      quantity: assertNonNegativeNumber(drugData.quantity, 'Quantity'),
-      price: assertNonNegativeNumber(drugData.price, 'Price'),
-      costPrice: assertNonNegativeNumber(drugData.costPrice || 0, 'Cost price'),
-      nhisCode: normalizeText(drugData.nhisCode) || null,
-      nhisPrice:
-        drugData.nhisPrice === undefined || drugData.nhisPrice === null || drugData.nhisPrice === ''
-          ? null
-          : assertNonNegativeNumber(drugData.nhisPrice, 'NHIS price'),
-      nhisUnit: normalizeText(drugData.nhisUnit) || null,
-      isNhisListed: Boolean(drugData.isNhisListed),
-      // ✅ NHIS PHARMACY LEVEL PATCH START
-      medicineAccessLevel: normalizeMedicineAccessLevel(drugData.medicineAccessLevel) || null,
-      requiredPharmacyLevel: normalizePharmacyLevel(drugData.requiredPharmacyLevel) || null,
-      // ✅ NHIS PHARMACY LEVEL PATCH END
-      supplier: normalizeText(drugData.supplier) || null,
-      category: normalizeText(drugData.category) || null,
-      description: normalizeText(drugData.description) || null,
-      reorderLevel: assertNonNegativeNumber(drugData.reorderLevel || 10, 'Reorder level'),
-      targetStockLevel: assertOptionalTargetStockLevel(drugData.targetStockLevel, drugData.reorderLevel || 10),
-      unit: normalizeText(drugData.unit) || 'tablet',
-      saleOnReturn: Boolean(drugData.saleOnReturn),
-      branchId: normalizeText(drugData.branchId) || null,
-    },
+  const drug = {
+    name,
+    batchNumber,
+    expiryDate: drugData.expiryDate,
+    quantity: assertNonNegativeNumber(drugData.quantity, 'Quantity'),
+    price: assertNonNegativeNumber(drugData.price, 'Price'),
+    costPrice: assertNonNegativeNumber(drugData.costPrice || 0, 'Cost price'),
+    nhisCode: normalizeText(drugData.nhisCode) || null,
+    nhisPrice:
+      drugData.nhisPrice === undefined || drugData.nhisPrice === null || drugData.nhisPrice === ''
+        ? null
+        : assertNonNegativeNumber(drugData.nhisPrice, 'NHIS price'),
+    nhisUnit: normalizeText(drugData.nhisUnit) || null,
+    isNhisListed: Boolean(drugData.isNhisListed),
+    // ✅ NHIS PHARMACY LEVEL PATCH START
+    medicineAccessLevel: normalizeMedicineAccessLevel(drugData.medicineAccessLevel) || null,
+    requiredPharmacyLevel: normalizePharmacyLevel(drugData.requiredPharmacyLevel) || null,
+    // ✅ NHIS PHARMACY LEVEL PATCH END
+    supplier: normalizeText(drugData.supplier) || null,
+    category: normalizeText(drugData.category) || null,
+    description: normalizeText(drugData.description) || null,
+    reorderLevel: assertNonNegativeNumber(drugData.reorderLevel || 10, 'Reorder level'),
+    targetStockLevel: assertOptionalTargetStockLevel(drugData.targetStockLevel, drugData.reorderLevel || 10),
+    unit: normalizeText(drugData.unit) || 'tablet',
+    saleOnReturn: Boolean(drugData.saleOnReturn),
+    branchId: normalizeText(drugData.branchId) || null,
+  }
+
+  const response = await routeWrite({
+    label: 'create drug',
+    local: async () => ({
+      drug: fromBranchDrug(await createBranchDrug(drug)),
+      action: 'create_offline',
+    }),
+    cloud: () => invokeTierAccess({ action: 'create_drug', drug }),
   })
 
   if (!response?.drug?.id) {
@@ -381,10 +393,10 @@ export const updateDrug = async (id, drugData) => {
   }
   // ✅ NHIS PHARMACY LEVEL PATCH END
 
-  const response = await invokeTierAccess({
-    action: 'update_drug',
-    drugId: id,
-    drug: payload,
+  const response = await routeWrite({
+    label: 'update drug',
+    local: async () => ({ drug: fromBranchDrug(await updateBranchDrug(id, payload)) }),
+    cloud: () => invokeTierAccess({ action: 'update_drug', drugId: id, drug: payload }),
   })
 
   return response.drug
