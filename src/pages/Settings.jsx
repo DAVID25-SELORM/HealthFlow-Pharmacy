@@ -67,6 +67,7 @@ import {
 import { PHARMACY_LEVELS } from '../utils/nhisPharmacyLevel'
 // ✅ NHIS PHARMACY LEVEL PATCH END
 import './Settings.css'
+import { Link } from 'react-router-dom'
 import { useBranchUpdateNotice } from '../hooks/useBranchUpdateNotice'
 import { isServedByOfflineServer } from '../services/branchServerApi'
 import NhiaAccreditationDatesFields from '../components/NhiaAccreditationDatesFields'
@@ -4120,6 +4121,11 @@ const Settings = () => {
       <div className="about-section">
         <h2>About HealthFlow</h2>
         <p className="about-version">{aboutVersionText}</p>
+        {branchUpdateNotice?.available && !branchUpdateNotice?.inProgress && (
+          <p className="about-summary">
+            A newer version ({branchUpdateNotice.latestVersion}) is ready. <Link to="/updates">Open Updates</Link>
+          </p>
+        )}
         <p className="about-summary">
           HealthFlow brings pharmacy, inventory, claims, NHIS, tariffs, staff, branch sync, and facility operations
           together in one streamlined workspace.

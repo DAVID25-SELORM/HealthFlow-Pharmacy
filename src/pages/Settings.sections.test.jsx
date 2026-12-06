@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { auth, autoMock, updateNotice } = vi.hoisted(() => ({
@@ -66,6 +67,14 @@ describe('Settings section menu', () => {
     updateNotice.value = { currentVersion: '1.5.22' }
     render(<Settings />)
     expect(await screen.findByText('Version 1.5.22')).toBeInTheDocument()
+    expect(screen.queryByText(/is ready/)).toBeNull()
+  })
+
+  it('points to the Updates page when a newer version is waiting', async () => {
+    updateNotice.value = { currentVersion: '1.5.22', available: true, latestVersion: '1.5.23' }
+    render(<MemoryRouter><Settings /></MemoryRouter>)
+    expect(await screen.findByText(/is ready/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Updates' })).toHaveAttribute('href', '/updates')
   })
 
   it('shows every section to an admin and switches the visible group', async () => {
