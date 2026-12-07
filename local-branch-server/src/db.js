@@ -219,14 +219,20 @@ const ensureColumn = (table, column, definition) => {
   }
 }
 
-// Take a safety copy once, before the first start on a version that adds shift syncing.
-if (
-  fs.existsSync(config.sqlitePath) &&
-  db.prepare('PRAGMA table_info(local_pos_sessions)').all().length > 0 &&
-  !db.prepare('PRAGMA table_info(local_pos_sessions)').all().some((column) => column.name === 'sync_status')
-) {
+// Take a safety copy once, before the first start on a version that adds shift syncing. VACUUM INTO lets SQLite
+// write the copy itself: copying the open database file by hand can drop SQLite's locks on Linux and lose writes.
+const needsShiftSyncUpgrade = !db.prepare('PRAGMA table_info(local_pos_sessions)').all()
+  .some((column) => column.name === 'sync_status')
+const holdsPharmacyData = () => db.prepare(
+  'SELECT EXISTS(SELECT 1 FROM sales) OR EXISTS(SELECT 1 FROM drugs) AS found'
+).get().found === 1
+if (needsShiftSyncUpgrade && holdsPharmacyData()) {
   try {
-    backupDatabase('before-shift-sync-upgrade')
+    const backupDir = path.join(path.dirname(config.sqlitePath), 'backups')
+    fs.mkdirSync(backupDir, { recursive: true })
+    const parsed = path.parse(config.sqlitePath)
+    const target = path.join(backupDir, `${parsed.name}-before-shift-sync-upgrade-${timestampForFile()}${parsed.ext}`)
+    db.prepare('VACUUM INTO ?').run(target)
   } catch (error) {
     console.error('Could not take the pre-upgrade backup:', error?.message || error)
   }
