@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { createReferenceReadCache } from '../utils/referenceReadCache'
 import { assertRequiredText, normalizeText, sanitizeSearchTerm } from '../utils/validation'
 import {
   createBranchRecord,
@@ -266,7 +267,13 @@ export const listNhisPrescribingFacilities = async (filters = {}) => {
   return readRegisterRows(query, filters)
 }
 
-export const listNhisPrescribers = async (filters = {}) => {
+const prescriberCache = createReferenceReadCache()
+export const listNhisPrescribers = (filters = {}) => {
+  if (shouldUseBranchServer()) return loadNhisPrescribers(filters)
+  const key = JSON.stringify(Object.keys(filters).filter((key) => key !== 'force').sort().map((key) => [key, filters[key]]))
+  return prescriberCache.read(key, () => loadNhisPrescribers(filters), filters.force === true)
+}
+const loadNhisPrescribers = async (filters = {}) => {
   if (shouldUseBranchServer()) {
     const localRows = await listFromBranch('prescribers', filters)
     if (localRows.length || getConnectivityState().internetAvailable === false) return dedupeNhisPrescribers(localRows)
@@ -352,6 +359,7 @@ export const deactivateNhisPrescribingFacility = async (id, options = {}) =>
   await updateNhisPrescribingFacility(id, { ...(options.record || {}), status: 'inactive' }, options)
 
 export const createNhisPrescriber = async (prescriber, options = {}) => {
+  prescriberCache.clear()
   const payload = {
     ...normalizeNhisPrescriberPayload(prescriber, options),
     created_by: toNullableUuid(prescriber.createdBy ?? prescriber.created_by ?? options.userId),
@@ -368,6 +376,7 @@ export const createNhisPrescriber = async (prescriber, options = {}) => {
     .single()
 
   if (error) throwFriendlyDuplicateError(error, 'This prescriber already exists.')
+  prescriberCache.clear()
   await tryLogAuditEvent({
     eventType: 'nhis_prescriber.created',
     entityType: 'nhis_prescriber',
@@ -379,6 +388,7 @@ export const createNhisPrescriber = async (prescriber, options = {}) => {
 }
 
 export const updateNhisPrescriber = async (id, prescriber, options = {}) => {
+  prescriberCache.clear()
   const payload = {
     ...normalizeNhisPrescriberPayload(prescriber, options),
     updated_at: nowIso(),
@@ -396,6 +406,7 @@ export const updateNhisPrescriber = async (id, prescriber, options = {}) => {
     .single()
 
   if (error) throwFriendlyDuplicateError(error, 'This prescriber already exists.')
+  prescriberCache.clear()
   await tryLogAuditEvent({
     eventType: 'nhis_prescriber.updated',
     entityType: 'nhis_prescriber',

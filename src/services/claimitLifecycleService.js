@@ -27,8 +27,12 @@ const isMissingRpc = (error) =>
   error?.code === 'PGRST202' || error?.code === '42883' ||
   /could not find the function|function .* does not exist/i.test(String(error?.message || ''))
 
+// "Claim changed" is PT409 since 20261031080000; 40001 is what databases without that migration still send.
+const isClaimChangedFailure = (error) => ['PT409', '40001'].includes(String(error?.code || ''))
+
 // Deterministic failures are never worth an immediate retry: access denied, bad parameters, "claim changed".
-const isDeterministicRpcFailure = (error) => ['42501', '22023', '40001'].includes(String(error?.code || ''))
+const isDeterministicRpcFailure = (error) =>
+  isClaimChangedFailure(error) || ['42501', '22023'].includes(String(error?.code || ''))
 
 /**
  * Structured, PHI-free diagnostics for a failed export RPC. Keeps the Postgres SQLSTATE, message, detail and
@@ -134,7 +138,7 @@ const recordChunk = async (recording, chunk, index) => {
         }
         return true
       }
-      if (String(error?.code) === '40001') {
+      if (isClaimChangedFailure(error)) {
         recording.requiresRegeneration = true
         recording.failureMessage = 'The claim verification no longer matches this file. Generate a fresh export; retrying this record cannot repair it.'
       }
