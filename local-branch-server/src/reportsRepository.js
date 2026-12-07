@@ -222,6 +222,9 @@ export const getLocalReportBundle = (filters = {}) => {
     })),
   ].sort((left, right) => String(right.createdAt || '').localeCompare(String(left.createdAt || '')))
 
+  // Totals count completed sales only, as Accounting does; the list keeps every sale with its status.
+  const completedSales = sales.filter((sale) => String(sale.payment_status || 'completed').toLowerCase() === 'completed')
+
   return {
     source: 'local-branch-server',
     filters: normalizedFilters,
@@ -240,10 +243,10 @@ export const getLocalReportBundle = (filters = {}) => {
     monthlyNhisSubmission: getMonthlyNhisSubmission(nhisClaims),
     staffActivity,
     metrics: {
-      salesCount: sales.length,
-      salesAmount: sales.reduce((sum, sale) => sum + toMoney(sale.net_amount), 0),
-      soldLineItems: sales.reduce((sum, sale) => sum + sale.sale_items.length, 0),
-      unitsSold: sales.reduce(
+      salesCount: completedSales.length,
+      salesAmount: completedSales.reduce((sum, sale) => sum + toMoney(sale.net_amount), 0),
+      soldLineItems: completedSales.reduce((sum, sale) => sum + sale.sale_items.length, 0),
+      unitsSold: completedSales.reduce(
         (sum, sale) => sum + sale.sale_items.reduce((itemSum, item) => itemSum + Number(item.quantity || 0), 0),
         0
       ),
@@ -256,7 +259,7 @@ export const getLocalReportBundle = (filters = {}) => {
       inventoryCount: drugs.length,
       purchasesCount: purchases.length,
       purchaseAmount: purchases.reduce((sum, purchase) => sum + toMoney(purchase.total_amount || purchase.totalAmount), 0),
-      dailySales: getDailySales(sales),
+      dailySales: getDailySales(completedSales),
     },
   }
 }

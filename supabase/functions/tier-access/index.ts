@@ -5970,7 +5970,10 @@ const getReportBundle = async (
     return expiryTime >= now.getTime() && expiryTime <= thirtyDaysAhead.getTime()
   })
 
-  const dailySales = salesRows.reduce<Record<string, number>>((acc, sale) => {
+  // Totals count completed sales only, as Accounting does; the list keeps every sale with its status.
+  const completedSales = salesRows.filter((sale) => (normalizeText(sale.payment_status) || 'completed') === 'completed')
+
+  const dailySales = completedSales.reduce<Record<string, number>>((acc, sale) => {
     const key = toDateOnly(String(sale.sale_date))
     acc[key] = (acc[key] || 0) + Number.parseFloat(String(sale.net_amount || 0))
     return acc
@@ -6177,13 +6180,13 @@ const getReportBundle = async (
       })),
     ],
     metrics: {
-      salesCount: salesRows.length,
-      salesAmount: salesRows.reduce(
+      salesCount: completedSales.length,
+      salesAmount: completedSales.reduce(
         (sum, sale) => sum + Number.parseFloat(String(sale.net_amount || 0)),
         0
       ),
-      soldLineItems: salesRows.reduce((sum, sale) => sum + (sale.sale_items?.length || 0), 0),
-      unitsSold: salesRows.reduce(
+      soldLineItems: completedSales.reduce((sum, sale) => sum + (sale.sale_items?.length || 0), 0),
+      unitsSold: completedSales.reduce(
         (sum, sale) =>
           sum +
           (sale.sale_items || []).reduce(

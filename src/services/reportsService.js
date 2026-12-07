@@ -1,6 +1,7 @@
 import { isSupabaseConfigured } from '../lib/supabase'
 import { getBranchReportBundle, shouldUseBranchServer } from './branchServerApi'
 import { invokeTierAccess } from './tierAccessService'
+import { isCompletedSale } from '../utils/saleStatus'
 
 const ALL_REPORT_ROLES = [
   'super_admin',
@@ -357,6 +358,7 @@ export const normalizeReportBundle = (bundle = {}) => {
   const exportHistory = toArray(bundle.exportHistory)
   const submissionLogs = toArray(bundle.submissionLogs)
   const staffActivity = toArray(bundle.staffActivity)
+  const completedSales = sales.filter(isCompletedSale)
 
   return {
     ...bundle,
@@ -375,8 +377,8 @@ export const normalizeReportBundle = (bundle = {}) => {
     staffActivity,
     pagination: bundle.pagination || {},
     metrics: {
-      salesCount: sales.length,
-      salesAmount: sales.reduce((sum, sale) => sum + Number(sale.net_amount ?? sale.netAmount ?? 0), 0),
+      salesCount: completedSales.length,
+      salesAmount: completedSales.reduce((sum, sale) => sum + Number(sale.net_amount ?? sale.netAmount ?? 0), 0),
       patientCount: patients.length,
       inventoryCount: drugs.length,
       purchasesCount: purchases.length,
@@ -390,8 +392,8 @@ export const normalizeReportBundle = (bundle = {}) => {
       lowStockCount: lowStock.length,
       expiredCount: expired.length,
       expiringCount: expiring.length,
-      soldLineItems: sales.reduce((sum, sale) => sum + toArray(sale.sale_items || sale.items).length, 0),
-      unitsSold: sales.reduce(
+      soldLineItems: completedSales.reduce((sum, sale) => sum + toArray(sale.sale_items || sale.items).length, 0),
+      unitsSold: completedSales.reduce(
         (sum, sale) =>
           sum + toArray(sale.sale_items || sale.items).reduce((lineSum, item) => lineSum + Number(item.quantity || 0), 0),
         0
