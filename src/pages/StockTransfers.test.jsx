@@ -95,6 +95,29 @@ describe('StockTransfers page', () => {
     expect(screen.queryByRole('button', { name: /Add branch/ })).toBeNull() // only administrators and branch managers add branches
   })
 
+  it('shows the active branches before any transfer exists, marking the main store and your own', async () => {
+    signIn('admin', 'b1')
+    getBranches.mockResolvedValue([
+      { ...branches[0], city: 'Accra', region: 'Greater Accra' },
+      branches[1],
+      { id: 'old', name: 'Closed Branch', is_main: false, is_active: false },
+    ])
+    listBranchTransfers.mockResolvedValue([])
+    view()
+    const section = await screen.findByRole('region', { name: 'Your branches' })
+    const [main, own, ...others] = within(section).getAllByRole('listitem')
+    expect(others).toHaveLength(0)
+    expect(main).toHaveTextContent('Main Store')
+    expect(main).toHaveTextContent('Accra, Greater Accra')
+    expect(main).toHaveTextContent('Main store')
+    expect(main).not.toHaveTextContent('Your branch')
+    expect(own).toHaveTextContent('Kumasi Branch')
+    expect(own).toHaveTextContent('Your branch')
+    expect(own).not.toHaveTextContent('Main store')
+    expect(within(section).queryByText('Closed Branch')).toBeNull()
+    expect(screen.getByText('No transfers yet')).toBeInTheDocument()
+  })
+
   it('lets a branch manager add a branch and then refreshes the list', async () => {
     signIn('branch_manager', 'b1')
     createBranch.mockResolvedValue({ id: 'b9', name: 'Takoradi Branch' })

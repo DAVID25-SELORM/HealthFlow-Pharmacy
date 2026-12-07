@@ -190,6 +190,29 @@ function StockTransfers() {
 
       {error && <div className="stx-alert" role="alert">{error}</div>}
 
+      {activeBranches.length > 0 && (
+        <section className="stx-branches" aria-labelledby="stx-branches-title">
+          <h2 id="stx-branches-title">Your branches</h2>
+          <ul>
+            {activeBranches.map((row) => {
+              const place = [row.city, row.region].filter(Boolean).join(', ')
+              return (
+                <li key={row.id}>
+                  <strong>{row.name}</strong>
+                  {place && <span className="stx-sub">{place}</span>}
+                  {(row.is_main || row.id === actor.branchId) && (
+                    <span className="stx-branch-tags">
+                      {row.is_main && <span className="stx-badge">Main store</span>}
+                      {row.id === actor.branchId && <span className="stx-badge stx-badge--mine">Your branch</span>}
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
       {!loading && activeBranches.length < 2 && (
         <div className="stx-empty">
           <strong>Transfers need at least two branches</strong>
