@@ -1,9 +1,9 @@
 {
-  "version": "1.5.25",
-  "releaseNotes": "Offline servers now copy the NHIA settings from the cloud once, so the Generate/Validate CC Code button appears. The About card shows the installed version. Fixes the Cloud Setup Required screen from 1.5.23.",
+  "version": "1.5.26",
+  "releaseNotes": "Shifts, cash movements and stock changes now work with no internet.",
   "channel": "stable",
-  "sha256": "4c40c9876f69a824171d66b770d3aafa74b3ce288bf026af3e7740e30ebbc121",
-  "publishedAt": "2026-12-06T21:10:36.3977626Z",
-  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.25.zip",
-  "signature": "Pw6ZlhJpflHSdBcOSKLwpkhA8g9c5YQbVYhydZXCuoOu2CrX8WXqiUogGiy5mJjeRM7bFNBOAFiJRk2M+05xAQ=="
+  "sha256": "889e6a95627f936596e98e7eb326ede7c6625d2fb01f1a0f4e42d69faf124f80",
+  "publishedAt": "2026-12-07T05:48:46.7022138Z",
+  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.26.zip",
+  "signature": "XOygIHiBHGu0iGxVWqmfe4Uit81nITuXzhNWbkgI5z4P2eL4SH8yzE9hWrG3b9baMHTfEORR84usFDv/PVP1CA=="
 }
