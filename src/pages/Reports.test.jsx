@@ -351,6 +351,26 @@ describe('Reports', () => {
       expect(row[9]).toBe('-')
     }, 20000)
 
+    it('counts completed sales only, and says what was left out', async () => {
+      const { downloadCsv } = await import('../services/reportsService')
+      const uncounted = ['refunded', 'cancelled', 'pending'].map((status) => ({
+        ...reportBundle.sales[0], id: `sale-${status}`, sale_number: `SALE-${status}`, payment_status: status, net_amount: 100, total_amount: 100,
+      }))
+      mocks.getReportBundle.mockResolvedValue({ ...complete, metrics: {}, sales: [...reportBundle.sales, ...uncounted] })
+      const { container } = render(<Reports />)
+      generate()
+      await waitFor(() => expect(summaryCard(container, 'Sales')).toHaveTextContent('2 completed transactions'))
+      expect(summaryCard(container, 'Sales')).toHaveTextContent('50.00')
+      fireEvent.click(screen.getByRole('tab', { name: /sales/i }))
+      await waitFor(() => expect(container.querySelector('.report-table-card')).toHaveTextContent('SALE-refunded'))
+      fireEvent.click(screen.getByRole('button', { name: /export all csv/i }))
+      const [, , rows, metadata] = downloadCsv.mock.calls.at(-1)
+      expect(rows).toHaveLength(5)
+      const summary = JSON.stringify(metadata)
+      expect(summary).toContain('Completed sales: 2')
+      expect(summary).toMatch(/Not counted \(refunded, cancelled or pending\): 3 \([^)]*300\.00\)/)
+    }, 20000)
+
     it('shows no warning when everything is loaded', async () => {
       mocks.getReportBundle.mockResolvedValue(complete)
       const { container } = render(<Reports />)

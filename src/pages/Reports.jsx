@@ -26,6 +26,7 @@ import {
   printReport,
 } from '../services/reportsService'
 import { formatAppDateTime } from '../utils/date'
+import { isCompletedSale } from '../utils/saleStatus'
 import {
   PLATFORM_GENERATED_BY,
   getFacilityLogo,
@@ -336,7 +337,7 @@ const getQuarterKey = (dateValue) => {
 const getDispensingLines = (bundle) => {
   const drugsById = new Map(rowsOf(bundle.drugs).map((drug) => [String(drug.id), drug]))
 
-  const saleLines = rowsOf(bundle.sales).flatMap((sale) =>
+  const saleLines = rowsOf(bundle.sales).filter(isCompletedSale).flatMap((sale) =>
     rowsOf(sale.sale_items || sale.items).map((item) => {
       const drug = drugsById.get(String(getDrugId(item))) || {}
       const quantity = getLineQuantity(item)
@@ -1002,7 +1003,8 @@ const getReportRows = (reportId, bundle, filters = {}) => {
 }
 
 const getReportSummaryRows = (reportId, bundle, visibleRows = []) => {
-  const sales = rowsOf(bundle.sales)
+  const sales = rowsOf(bundle.sales).filter(isCompletedSale)
+  const uncountedSales = rowsOf(bundle.sales).filter((sale) => !isCompletedSale(sale))
   const nhisClaims = rowsOf(bundle.nhisClaims)
   const purchases = rowsOf(bundle.purchases)
   const drugs = rowsOf(bundle.drugs)
@@ -1016,10 +1018,11 @@ const getReportSummaryRows = (reportId, bundle, visibleRows = []) => {
 
   const summaries = {
     'sales-summary': [
-      [`Sales transactions: ${sales.length}`],
+      [`Completed sales: ${sales.length}`],
       [`Gross sales: ${money(sales.reduce((sum, sale) => sum + numberValue(sale.total_amount ?? sale.totalAmount ?? sale.gross_amount ?? sale.grossAmount), 0))}`],
       [`Net sales: ${money(sales.reduce((sum, sale) => sum + getSaleAmount(sale), 0))}`],
       [`Payment breakdown: ${buildBreakdownRows('', sales, (sale) => sale.payment_method || sale.paymentMethod, getSaleAmount).map((row) => `${row[0].replace(/^: /, '')} ${row[1]} (${row[2]})`).join('; ') || 'None'}`],
+      [`Not counted (refunded, cancelled or pending): ${uncountedSales.length} (${money(uncountedSales.reduce((sum, sale) => sum + getSaleAmount(sale), 0))})`],
     ],
     'inventory-stock': [
       [`Inventory items: ${drugs.length}`],
@@ -1157,7 +1160,7 @@ const Reports = () => {
   const partialMessages = describePartials(partials)
   const cardDetail = (isPartial, detail) => (isPartial ? `${detail} - may be incomplete` : detail)
   const summaryCards = [
-    { label: 'Sales', value: money(normalizedBundle.metrics.salesAmount), detail: cardDetail(partials.sales, `${normalizedBundle.metrics.salesCount} transactions`) },
+    { label: 'Sales', value: money(normalizedBundle.metrics.salesAmount), detail: cardDetail(partials.sales, `${normalizedBundle.metrics.salesCount} completed transactions`) },
     { label: 'Inventory', value: normalizedBundle.metrics.inventoryCount, detail: cardDetail(partials.drugs, `${normalizedBundle.metrics.lowStockCount} low stock`) },
     { label: 'NHIS Claims', value: normalizedBundle.metrics.nhisClaimsCount || normalizedBundle.metrics.claimsCount, detail: `${normalizedBundle.metrics.rejectedNhisClaims || 0} rejected/failed` },
     { label: 'Purchases', value: money(normalizedBundle.metrics.purchaseAmount), detail: cardDetail(partials.purchases, `${normalizedBundle.metrics.purchasesCount} purchase records`) },
