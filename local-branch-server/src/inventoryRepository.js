@@ -124,7 +124,7 @@ const extractSearchTokens = (value = '') =>
 
 const hasUnsafeDisplayName = (drug = {}) => /[<>]/.test(String(drug.name || ''))
 
-const indexDrug = (drug = {}) => {
+export const indexDrug = (drug = {}) => {
   deleteDrugSearchTokens.run(drug.id)
   deleteDrugBarcodes.run(drug.id)
 

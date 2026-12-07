@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { invokeTierAccess, fromMock, getBranchInventory, deleteBranchInventoryDrug, routeReadMock, routeWriteMock } = vi.hoisted(() => ({
+const { invokeTierAccess, fromMock, getBranchInventory, deleteBranchInventoryDrug, routeReadMock, routeWriteMock, createBranchDrug, updateBranchDrug } = vi.hoisted(() => ({
+  createBranchDrug: vi.fn(),
+  updateBranchDrug: vi.fn(),
   invokeTierAccess: vi.fn(),
   fromMock: vi.fn(),
   getBranchInventory: vi.fn(),
@@ -23,6 +25,8 @@ vi.mock('../lib/supabase', () => ({
 vi.mock('./branchServerApi', () => ({
   getBranchInventory,
   deleteBranchInventoryDrug,
+  createBranchDrug,
+  updateBranchDrug,
 }))
 
 vi.mock('./apiRouter', () => ({
@@ -54,6 +58,21 @@ describe('drugService catalog handling', () => {
     routeReadMock.mockImplementation(({ cloud }) => cloud())
     routeWriteMock.mockImplementation(({ cloud }) => cloud())
     resetInventoryAlertCacheForTests()
+  })
+
+  it('saves a new medicine and an edit on the pharmacy server when offline', async () => {
+    routeWriteMock.mockImplementation(({ local }) => local())
+    createBranchDrug.mockResolvedValue({ id: 'local-1', name: 'Amox', is_nhis_listed: 0, sale_on_return: 1 })
+    updateBranchDrug.mockResolvedValue({ id: 'local-1', name: 'Amox', quantity: 30, is_nhis_listed: 1 })
+
+    const created = await addDrug({ name: 'Amox', batchNumber: 'B1', expiryDate: '2030-01-01', quantity: 10, price: 5 })
+    const updated = await updateDrug('local-1', { name: 'Amox', batchNumber: 'B1', expiryDate: '2030-01-01', quantity: 30, price: 5 })
+
+    expect(invokeTierAccess).not.toHaveBeenCalled()
+    expect(createBranchDrug).toHaveBeenCalledWith(expect.objectContaining({ name: 'Amox', quantity: 10 }))
+    expect(created).toMatchObject({ id: 'local-1', is_nhis_listed: false, sale_on_return: true, _saveAction: 'create_offline' })
+    expect(updateBranchDrug).toHaveBeenCalledWith('local-1', expect.objectContaining({ quantity: 30 }))
+    expect(updated.is_nhis_listed).toBe(true)
   })
 
   it('deduplicates concurrent inventory alert reads', async () => {

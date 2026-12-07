@@ -35,6 +35,7 @@ const getOpenPosSessionForUser = db.prepare(`
   ORDER BY opened_at DESC
   LIMIT 1
 `)
+const getOpenPosSessionRow = (id) => db.prepare('SELECT * FROM local_pos_sessions WHERE id = ?').get(String(id || '').trim())
 const getOpenPosSessionById = db.prepare(`
   SELECT * FROM local_pos_sessions
   WHERE id = ? AND user_id = ? AND branch_id = ? AND status = 'open'
@@ -50,9 +51,66 @@ const insertPosSession = db.prepare(`
 `)
 const closePosSession = db.prepare(`
   UPDATE local_pos_sessions
-  SET status = 'closed', counted_cash = @countedCash, notes = @notes, closed_at = @closedAt
+  SET status = 'closed', counted_cash = @countedCash, notes = @notes, closed_at = @closedAt,
+      closed_by = @userId, updated_at = @closedAt, sync_status = 'pending', last_sync_error = NULL
   WHERE id = @id AND user_id = @userId AND status = 'open'
 `)
+const insertPosCashMovement = db.prepare(`
+  INSERT INTO local_pos_cash_movements (
+    id, session_id, organization_id, branch_id, movement_type, source_type, source_id,
+    amount, direction, description, created_by, created_at, sync_status
+  ) VALUES (
+    @id, @sessionId, @organizationId, @branchId, @movementType, @sourceType, @sourceId,
+    @amount, @direction, @description, @createdBy, @createdAt, @syncStatus
+  )
+`)
+const adjustPosSessionExpected = db.prepare(`
+  UPDATE local_pos_sessions
+  SET expected_cash = expected_cash + @delta, updated_at = @updatedAt,
+      sync_status = CASE WHEN sync_status = 'synced' THEN 'pending' ELSE sync_status END
+  WHERE id = @id
+`)
+const getPosSessionMovements = db.prepare(`
+  SELECT * FROM local_pos_cash_movements WHERE session_id = ? ORDER BY created_at ASC, rowid ASC
+`)
+
+const recordPosCashMovement = ({
+  session, movementType, sourceType = 'manual', sourceId = null, amount, direction,
+  description = null, createdBy = null, createdAt = nowIso(), updateExpected = true,
+  derivedByCloud = false,
+}) => {
+  const value = toMoney(amount, NaN)
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error('Cash movement amount must be greater than zero.')
+  }
+  if (!['in', 'out'].includes(direction)) {
+    throw new Error('Cash movement direction must be in or out.')
+  }
+  const id = createId()
+  insertPosCashMovement.run({
+    id,
+    sessionId: session.id,
+    organizationId: session.organization_id || config.organizationId || null,
+    branchId: session.branch_id,
+    movementType,
+    sourceType,
+    sourceId,
+    amount: value,
+    direction,
+    description,
+    createdBy,
+    createdAt,
+    syncStatus: derivedByCloud ? 'derived' : 'pending',
+  })
+  if (updateExpected) {
+    adjustPosSessionExpected.run({
+      id: session.id,
+      delta: direction === 'out' ? -value : value,
+      updatedAt: createdAt,
+    })
+  }
+  return id
+}
 
 const insertSale = db.prepare(`
   INSERT INTO sales (
@@ -200,6 +258,7 @@ const buildSaleSyncPayload = ({ sale, items, paymentReference = '' }) => {
       sale_date: sale.saleDate,
       discount: sale.discount,
       shift_id: null,
+      local_shift_id: sale.shiftId || null,
       insurance_covered_amount: sale.insuranceCoveredAmount || 0,
       insurance_top_up_amount: sale.insuranceTopUpAmount || 0,
       insurance_top_up_payment_method: sale.insuranceTopUpPaymentMethod || null,
@@ -243,7 +302,7 @@ const toPublicPosSession = (row) => row
 export const getOpenLocalPosSession = ({ userId }) =>
   toPublicPosSession(getOpenPosSessionForUser.get(String(userId || '').trim()))
 
-export const openLocalPosSession = ({ userId, organizationId, branchId, openingCash = 0 }) => {
+export const openLocalPosSession = db.transaction(({ userId, organizationId, branchId, openingCash = 0 }) => {
   const normalizedUserId = String(userId || '').trim()
   const normalizedBranchId = String(branchId || '').trim()
   if (!normalizedUserId || !normalizedBranchId) {
@@ -265,8 +324,22 @@ export const openLocalPosSession = ({ userId, organizationId, branchId, openingC
     throw new Error('Opening cash cannot be negative.')
   }
   insertPosSession.run(session)
+  if (session.openingCash > 0) {
+    recordPosCashMovement({
+      session: { id: session.id, organization_id: session.organizationId, branch_id: session.branchId },
+      movementType: 'opening_cash',
+      sourceType: 'shift',
+      sourceId: session.id,
+      amount: session.openingCash,
+      direction: 'in',
+      description: 'Opening cash float',
+      createdBy: normalizedUserId,
+      createdAt: session.openedAt,
+      updateExpected: false,
+    })
+  }
   return toPublicPosSession(getOpenPosSessionForUser.get(normalizedUserId))
-}
+})
 
 export const closeLocalPosSession = ({ id, userId, countedCash = 0, notes = '' }) => {
   const result = closePosSession.run({
@@ -281,6 +354,29 @@ export const closeLocalPosSession = ({ id, userId, countedCash = 0, notes = '' }
   }
   return { id, status: 'closed' }
 }
+
+export const addLocalPosCashMovement = db.transaction(({
+  sessionId, userId, movementType = 'manual', sourceType = 'manual', sourceId = null,
+  amount, direction, description = '',
+}) => {
+  const row = getOpenPosSessionRow(sessionId)
+  const session = row && row.status === 'open' && row.user_id === String(userId || '').trim() ? row : null
+  if (!session) throw new Error('Open POS shift not found for this user.')
+  const id = recordPosCashMovement({
+    session,
+    movementType: String(movementType || 'manual').trim(),
+    sourceType: String(sourceType || 'manual').trim(),
+    sourceId: sourceId || null,
+    amount,
+    direction,
+    description: String(description || '').trim() || null,
+    createdBy: session.user_id,
+  })
+  return { id }
+})
+
+export const listLocalPosCashMovements = ({ sessionId }) =>
+  getPosSessionMovements.all(String(sessionId || '').trim())
 
 export const createLocalSale = db.transaction((saleData) => {
   if (!Array.isArray(saleData?.items) || saleData.items.length === 0) {
@@ -465,6 +561,24 @@ export const createLocalSale = db.transaction((saleData) => {
 
   insertSale.run(sale)
 
+  if (paymentStatus === 'completed' && paymentMethod === 'cash' && netAmount > 0) {
+    const sessionRow = getOpenPosSessionRow(shiftId)
+    if (sessionRow) {
+      recordPosCashMovement({
+        session: sessionRow,
+        movementType: 'sale_cash',
+        sourceType: 'sale',
+        sourceId: saleId,
+        amount: netAmount,
+        direction: 'in',
+        description: `Cash sale ${saleNumber}`,
+        createdBy: soldBy,
+        createdAt,
+        derivedByCloud: true,
+      })
+    }
+  }
+
   for (const item of normalizedItems) {
     insertSaleItem.run({ ...item, createdAt })
     updateDrugQuantity.run(item.newQuantity, createdAt, item.drugId)
@@ -496,6 +610,7 @@ export const createLocalSale = db.transaction((saleData) => {
         sale_date: sale.saleDate,
         discount,
         shift_id: null,
+        local_shift_id: shiftId,
         insurance_covered_amount: insuranceCoveredAmount,
         insurance_top_up_amount: insuranceTopUpAmount,
         insurance_top_up_payment_method: insuranceTopUpPaymentMethod,

@@ -87,8 +87,11 @@ import {
   initiatePayment,
 } from './paymentsRepository.js'
 import { getLocalReportBundle } from './reportsRepository.js'
+import { createLocalDrug, updateLocalDrug } from './stockRepository.js'
 import {
+  addLocalPosCashMovement,
   closeLocalPosSession,
+  listLocalPosCashMovements,
   createLocalSale,
   getLocalSale,
   getLocalSellerName,
@@ -108,6 +111,7 @@ import {
   requeueOutboxStrandedByOutage,
   retrySyncIssue,
   syncPendingOutbox,
+  syncPendingShifts,
 } from './supabaseSync.js'
 import { startSyncWorker, stopSyncWorker, waitForSyncWorkerIdle } from './syncWorker.js'
 import { startBackupScheduler, stopBackupScheduler, waitForBackupIdle } from './backupScheduler.js'
@@ -441,6 +445,19 @@ const requireBranchClaimsAccess = (request, response, next) => {
     (role !== 'assistant' && request.branchUser?.canManageClaims === true)
   if (!allowed) {
     response.status(403).json({ error: 'Only claims staff can perform this action.' })
+    return
+  }
+  next()
+}
+
+const requireBranchStockAccess = (request, response, next) => {
+  const role = String(request.branchUser?.role || '').toLowerCase()
+  const allowed =
+    ['admin', 'super_admin', 'pharmacist', 'technician', 'procurement', 'inventory_officer', 'branch_manager'].includes(role) ||
+    request.branchUser?.canManageInventory === true ||
+    request.branchUser?.canAdjustStock === true
+  if (!allowed) {
+    response.status(403).json({ error: 'You do not have permission to adjust inventory stock.' })
     return
   }
   next()
@@ -1606,6 +1623,31 @@ app.put('/api/purchases/:id', (request, response, next) => {
   }
 })
 
+app.post('/api/inventory/drugs', requireBranchStockAccess, (request, response, next) => {
+  try {
+    response.status(201).json({
+      data: createLocalDrug({ userId: request.branchUser.userId, drug: request.body?.drug || {} }),
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.patch('/api/inventory/drugs/:id', requireBranchStockAccess, (request, response, next) => {
+  try {
+    response.json({
+      data: updateLocalDrug({
+        userId: request.branchUser.userId,
+        drugId: request.params.id,
+        drug: request.body?.drug || {},
+        notes: request.body?.notes,
+      }),
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
 app.post('/api/inventory/import', (request, response, next) => {
   try {
     response.status(201).json(importInventorySnapshot(request.body?.drugs || []))
@@ -1643,6 +1685,29 @@ app.post('/api/pos-sessions/:id/close', (request, response, next) => {
         userId: request.branchUser.userId,
         countedCash: request.body?.countedCash,
         notes: request.body?.notes,
+      }),
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.get('/api/pos-sessions/:id/movements', (request, response) => {
+  response.json({ data: listLocalPosCashMovements({ sessionId: request.params.id }) })
+})
+
+app.post('/api/pos-sessions/:id/movements', (request, response, next) => {
+  try {
+    response.status(201).json({
+      data: addLocalPosCashMovement({
+        sessionId: request.params.id,
+        userId: request.branchUser.userId,
+        movementType: request.body?.movementType,
+        sourceType: request.body?.sourceType,
+        sourceId: request.body?.sourceId,
+        amount: request.body?.amount,
+        direction: request.body?.direction,
+        description: request.body?.description,
       }),
     })
   } catch (error) {
@@ -1705,7 +1770,9 @@ app.get('/api/sync/status', (_request, response) => {
 
 app.post('/api/sync/run', async (_request, response, next) => {
   try {
-    response.json(await syncPendingOutbox())
+    const result = await syncPendingOutbox()
+    if (!result.offline) await syncPendingShifts()
+    response.json(result)
   } catch (error) {
     next(error)
   }

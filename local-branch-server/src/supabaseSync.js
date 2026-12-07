@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import WebSocket from 'ws'
 import { config, isSupabaseSyncConfigured } from './config.js'
 import { createId, db, getBranchMeta, parseJson, nowIso, setBranchMeta } from './db.js'
+import { settleDrugsAfterSync } from './stockRepository.js'
 import { getInventoryImportStatus, importInventorySnapshot } from './inventoryRepository.js'
 import { getNhiaSummary, importNhiaConfigurationSnapshot } from './nhiaRepository.js'
 import { importOfflineRecords, reconcileLocalNhisInventoryPolicyBaseline } from './offlineRecordsRepository.js'
@@ -219,12 +220,45 @@ const syncSaleCompleted = async (supabase, row) => {
     payload.local_sale_id || row.entity_id
   )
   markOutboxSynced.run(timestamp, timestamp, row.id)
+  settleDrugsAfterSync((payload.sale_payload?.items || []).map((item) => item.drugId))
 
   return {
     localId: payload.local_sale_id || row.entity_id,
     remoteId: data?.sale_id || null,
     remoteSaleNumber: data?.sale_number || null,
   }
+}
+
+const syncDrugEvent = async (supabase, row) => {
+  const payload = parseJson(row.payload_json, {})
+  const rpc = {
+    'drug.created': ['branch_sync_create_drug', {
+      p_local_drug_id: payload.local_drug_id || row.entity_id,
+      p_drug: payload.drug,
+    }],
+    'drug.updated': ['branch_sync_update_drug', {
+      p_drug_id: payload.drug_id,
+      p_fields: payload.fields,
+    }],
+    'stock.adjusted': ['branch_sync_apply_stock_adjustment', {
+      p_local_id: payload.local_id || row.entity_id,
+      p_drug_id: payload.drug_id,
+      p_delta: payload.delta,
+      p_movement_type: payload.movement_type,
+      p_notes: payload.notes,
+      p_created_by: payload.created_by,
+      p_created_at: payload.created_at,
+    }],
+  }[row.event_type]
+  const { error } = await supabase.rpc(rpc[0], { p_sync_token: config.branchSyncToken, ...rpc[1] })
+  if (error) throw error
+  const timestamp = nowIso()
+  if (row.event_type === 'stock.adjusted') {
+    db.prepare("UPDATE stock_movements SET sync_status = 'synced' WHERE id = ?").run(payload.local_id || row.entity_id)
+  }
+  markOutboxSynced.run(timestamp, timestamp, row.id)
+  settleDrugsAfterSync([payload.drug_id || payload.local_drug_id])
+  return { localId: row.entity_id }
 }
 
 const syncClaimSubmitted = async (supabase, row) => {
@@ -448,6 +482,91 @@ const syncRecordDelete = async (supabase, row) => {
   }
 }
 
+const pendingShiftRows = db.prepare(`
+  SELECT * FROM local_pos_sessions
+  WHERE sync_status IN ('pending', 'failed')
+  ORDER BY opened_at ASC
+  LIMIT 50
+`)
+const shiftMovementsForSync = db.prepare(`
+  SELECT * FROM local_pos_cash_movements
+  WHERE session_id = ? AND sync_status IN ('pending', 'failed')
+  ORDER BY created_at ASC, rowid ASC
+`)
+const markShiftSynced = db.prepare(`
+  UPDATE local_pos_sessions
+  SET sync_status = 'synced', synced_at = ?, last_sync_error = NULL
+  WHERE id = ? AND COALESCE(updated_at, '') = COALESCE(?, '')
+`)
+const unsyncedSalesInShift = db.prepare(`
+  SELECT COUNT(*) FROM sales WHERE shift_id = ? AND sync_status <> 'synced'
+`).pluck()
+const markShiftPushed = db.prepare(`
+  UPDATE local_pos_sessions SET last_sync_error = NULL, sync_status = 'pending' WHERE id = ?
+`)
+const markShiftWaiting = db.prepare(`
+  UPDATE local_pos_sessions SET sync_status = 'failed', last_sync_error = ? WHERE id = ?
+`)
+const markShiftMovementsSynced = db.prepare(`
+  UPDATE local_pos_cash_movements SET sync_status = 'synced', synced_at = ?, last_sync_error = NULL
+  WHERE id = ?
+`)
+
+// Shifts and manual cash movements are pushed on their own track (not the outbox) so a cloud that
+// has not been updated yet simply leaves them waiting instead of burning retry attempts.
+const runPendingShiftSync = async (supabase) => {
+  const result = { synced: 0, waiting: 0 }
+  for (const row of pendingShiftRows.all()) {
+    const movements = shiftMovementsForSync.all(row.id)
+    try {
+      const { error } = await supabase.rpc('branch_sync_upsert_shift', {
+        p_sync_token: config.branchSyncToken,
+        p_shift: {
+          id: row.id,
+          opened_by: row.user_id,
+          branch_id: row.branch_id,
+          opening_cash: row.opening_cash,
+          expected_cash: row.expected_cash,
+          status: row.status,
+          opened_at: row.opened_at,
+          closed_at: row.closed_at,
+          closed_by: row.closed_by,
+          counted_cash: row.counted_cash,
+          notes: row.notes,
+        },
+        p_movements: movements
+          .filter((movement) => movement.sync_status !== 'derived')
+          .map((movement) => ({
+            id: movement.id,
+            movement_type: movement.movement_type,
+            source_type: movement.source_type,
+            source_id: movement.source_id,
+            amount: movement.amount,
+            direction: movement.direction,
+            description: movement.description,
+            created_by: movement.created_by,
+            created_at: movement.created_at,
+          })),
+      })
+      if (error) throw error
+      const timestamp = nowIso()
+      for (const movement of movements) markShiftMovementsSynced.run(timestamp, movement.id)
+      // The cloud links sales to the shift when it sees both, so keep re-pushing until the shift is
+      // closed and every sale taken in it has reached the cloud.
+      if (row.status === 'open' || unsyncedSalesInShift.get(row.id) > 0) {
+        markShiftPushed.run(row.id)
+      } else {
+        markShiftSynced.run(timestamp, row.id, row.updated_at || '')
+      }
+      result.synced += 1
+    } catch (error) {
+      markShiftWaiting.run(String(error?.message || 'Shift sync waiting.').slice(0, 500), row.id)
+      result.waiting += 1
+    }
+  }
+  return result
+}
+
 const runPendingOutboxSync = async ({ limit = 25 } = {}) => {
   const supabase = createSupabaseClient()
   const rows = pendingOutbox.all(
@@ -471,6 +590,9 @@ const runPendingOutboxSync = async ({ limit = 25 } = {}) => {
     try {
       if (row.event_type === 'sale.completed') {
         await syncSaleCompleted(supabase, row)
+        result.synced += 1
+      } else if (['drug.created', 'drug.updated', 'stock.adjusted'].includes(row.event_type)) {
+        await syncDrugEvent(supabase, row)
         result.synced += 1
       } else if (row.event_type === 'claim.submitted') {
         await syncClaimSubmitted(supabase, row)
@@ -553,6 +675,17 @@ export const syncPendingOutbox = async (options = {}) => {
   } finally {
     syncPendingOutboxPromise = null
   }
+}
+
+let syncPendingShiftsPromise = null
+// Called after an outbox round (so the shift's sales are already in the cloud), not from inside it: the outbox
+// round has its own lost-connection handling that must not be disturbed by extra requests.
+export const syncPendingShifts = async () => {
+  if (!syncPendingShiftsPromise) {
+    syncPendingShiftsPromise = runPendingShiftSync(createSupabaseClient())
+      .finally(() => { syncPendingShiftsPromise = null })
+  }
+  return syncPendingShiftsPromise
 }
 
 export const getSyncStatus = () => {

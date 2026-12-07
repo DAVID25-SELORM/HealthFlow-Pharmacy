@@ -1,7 +1,7 @@
 import { config, isSupabaseSyncConfigured } from './config.js'
 import './db.js'
 import { submitPendingNhiaClaims } from './nhiaRepository.js'
-import { pullInventorySnapshot, pullReferenceData, syncPendingOutbox } from './supabaseSync.js'
+import { pullInventorySnapshot, pullReferenceData, syncPendingOutbox, syncPendingShifts } from './supabaseSync.js'
 
 let lastInventoryPullAt = 0
 let syncInterval = null
@@ -34,6 +34,8 @@ const runSyncWorkerBody = async () => {
         `Sync checked ${result.total} event(s): ${result.synced} synced, ${result.failed} failed.`
       )
     }
+
+    if (!result.offline) await syncPendingShifts()
 
     const now = Date.now()
     if (now - lastInventoryPullAt >= config.inventoryPullIntervalSeconds * 1000) {

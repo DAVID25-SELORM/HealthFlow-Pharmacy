@@ -104,3 +104,46 @@ describe('local POS shift enforcement', () => {
     }
   })
 })
+
+describe('local shift cash tracking', () => {
+  it('tracks opening cash, cash sales and manual movements and links sales to the local shift', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'healthflow-pos-cash-'))
+    const dbUrl = pathToFileURL(path.resolve('local-branch-server/src/db.js')).href
+    const salesUrl = pathToFileURL(path.resolve('local-branch-server/src/salesRepository.js')).href
+    const script = `
+      const { db, closeDatabase } = await import(${JSON.stringify(dbUrl)});
+      const sales = await import(${JSON.stringify(salesUrl)});
+      db.prepare("INSERT INTO drugs (id, name, quantity, price, branch_id) VALUES ('drug-1','Test',10,2.5,'branch-1')").run();
+      const session = sales.openLocalPosSession({ userId: 'staff-1', organizationId: 'org-1', branchId: 'branch-1', openingCash: 10 });
+      sales.createLocalSale({ items: [{ drugId: 'drug-1', name: 'Test', quantity: 2, price: 2.5 }],
+        paymentMethod: 'cash', amountPaid: 5, soldBy: 'staff-1', organizationId: 'org-1', branchId: 'branch-1', shiftId: session.id });
+      sales.addLocalPosCashMovement({ sessionId: session.id, userId: 'staff-1', movementType: 'cash_out', amount: 3, direction: 'out', description: 'Change run' });
+      const current = sales.getOpenLocalPosSession({ userId: 'staff-1' });
+      const movements = sales.listLocalPosCashMovements({ sessionId: session.id });
+      const outbox = db.prepare("SELECT payload_json FROM sync_outbox WHERE event_type = 'sale.completed'").get();
+      let wrongUser = '';
+      try { sales.addLocalPosCashMovement({ sessionId: session.id, userId: 'staff-2', amount: 1, direction: 'in' }); } catch (e) { wrongUser = e.message; }
+      console.log(JSON.stringify({ current, movements, payload: JSON.parse(outbox.payload_json), wrongUser, sessionId: session.id }));
+      closeDatabase();
+    `
+    try {
+      const output = execFileSync(process.execPath, ['--input-type=module', '--eval', script], {
+        cwd: path.resolve('local-branch-server'),
+        env: { ...process.env, HEALTHFLOW_DB_PATH: path.join(directory, 'branch.sqlite'), ORGANIZATION_ID: 'org-1', BRANCH_ID: 'branch-1' },
+        encoding: 'utf8',
+      })
+      const result = JSON.parse(output.trim().split(/\r?\n/).at(-1))
+      expect(result.current.expectedCash).toBe(12)
+      expect(result.movements.map((m) => [m.movement_type, m.sync_status])).toEqual([
+        ['opening_cash', 'pending'],
+        ['sale_cash', 'derived'],
+        ['cash_out', 'pending'],
+      ])
+      expect(result.payload.sale_payload.local_shift_id).toBe(result.sessionId)
+      expect(result.payload.sale_payload.shift_id).toBeNull()
+      expect(result.wrongUser).toContain('Open POS shift not found')
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
+  })
+})

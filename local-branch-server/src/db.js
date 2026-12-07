@@ -219,6 +219,29 @@ const ensureColumn = (table, column, definition) => {
   }
 }
 
+// Take a safety copy once, before the first start on a version that adds shift syncing. VACUUM INTO lets SQLite
+// write the copy itself: copying the open database file by hand can drop SQLite's locks on Linux and lose writes.
+const needsShiftSyncUpgrade = !db.prepare('PRAGMA table_info(local_pos_sessions)').all()
+  .some((column) => column.name === 'sync_status')
+const holdsPharmacyData = () => db.prepare(
+  'SELECT EXISTS(SELECT 1 FROM sales) OR EXISTS(SELECT 1 FROM drugs) AS found'
+).get().found === 1
+if (needsShiftSyncUpgrade && holdsPharmacyData()) {
+  try {
+    const backupDir = path.join(path.dirname(config.sqlitePath), 'backups')
+    fs.mkdirSync(backupDir, { recursive: true })
+    const parsed = path.parse(config.sqlitePath)
+    const target = path.join(backupDir, `${parsed.name}-before-shift-sync-upgrade-${timestampForFile()}${parsed.ext}`)
+    db.prepare('VACUUM INTO ?').run(target)
+  } catch (error) {
+    console.error('Could not take the pre-upgrade backup:', error?.message || error)
+  }
+}
+ensureColumn('local_pos_sessions', 'sync_status', "TEXT NOT NULL DEFAULT 'pending'")
+ensureColumn('local_pos_sessions', 'synced_at', 'TEXT')
+ensureColumn('local_pos_sessions', 'last_sync_error', 'TEXT')
+ensureColumn('local_pos_sessions', 'closed_by', 'TEXT')
+ensureColumn('local_pos_sessions', 'updated_at', 'TEXT')
 ensureColumn('drugs', 'brand_name', 'TEXT')
 // OFFLINE-STOCK: the cloud snapshot sends these; without them offline shows no supplier and different low-stock results.
 ensureColumn('drugs', 'supplier', 'TEXT')

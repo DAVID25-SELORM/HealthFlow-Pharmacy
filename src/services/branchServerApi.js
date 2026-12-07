@@ -504,6 +504,26 @@ export const getBranchInventory = async ({ branchId = '', limit = 5000 } = {}) =
   return response.data || []
 }
 
+export const createBranchDrug = async (drug) => {
+  const response = await branchFetch('/api/inventory/drugs', {
+    method: 'POST',
+    body: JSON.stringify({ drug }),
+    requireUserSession: true,
+    timeoutMs: DEFAULT_BRANCH_REQUEST_TIMEOUT_MS,
+  })
+  return response.data || null
+}
+
+export const updateBranchDrug = async (id, drug, notes = '') => {
+  const response = await branchFetch(`/api/inventory/drugs/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ drug, notes }),
+    requireUserSession: true,
+    timeoutMs: DEFAULT_BRANCH_REQUEST_TIMEOUT_MS,
+  })
+  return response.data || null
+}
+
 export const deleteBranchInventoryDrug = async (id) => {
   const response = await branchFetch(`/api/inventory/${encodeURIComponent(id)}`, {
     method: 'DELETE',
