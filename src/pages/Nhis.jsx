@@ -221,7 +221,7 @@ const CLAIM_STATUS_TABS = ['all', 'draft', 'pending_serving', 'returned_for_revi
 const NHIS_CLAIMS_DEFAULT_PAGE_SIZE = 100
 const NHIS_CLAIMS_PAGE_SIZE_OPTIONS = [50, 100, 200]
 const NHIS_CLAIMS_PAGE_CACHE_MS = 60000
-const NHIS_CLAIMS_SEARCH_DEBOUNCE_MS = 250
+const NHIS_CLAIMS_SEARCH_DEBOUNCE_MS = 400
 const NHIS_CLAIM_ISSUE_BADGE_SCAN_LIMIT = 3000
 const getScrubIssueAuditSummary = (issues = []) => ({
   total: issues.length,
@@ -1646,6 +1646,11 @@ const Nhis = () => {
   const [facilitySubmitting, setFacilitySubmitting] = useState(false)
   const claimsPageCacheRef = useRef(new Map())
   const claimsPageRequestsRef = useRef(new Map())
+  const claimsPageAbortRef = useRef(null)
+  useEffect(() => () => {
+    claimsPageAbortRef.current?.controller.abort()
+    claimsPageRequestsRef.current.clear()
+  }, [])
   const latestClaimsPageKeyRef = useRef('')
   const claimsTableRef = useRef(null)
   const claimsFilterKeyRef = useRef('')
@@ -1873,6 +1878,10 @@ const Nhis = () => {
     const filters = getClaimServerFilters({ includeIssueFilter: true })
     const filterKey = JSON.stringify(filters)
     const pageKey = `${filterKey}|page:${page}|size:${claimsPageSize}`
+    if (claimsPageAbortRef.current?.key !== pageKey || options.force) {
+      claimsPageAbortRef.current?.controller.abort()
+      if (claimsPageAbortRef.current) claimsPageRequestsRef.current.delete(claimsPageAbortRef.current.key)
+    }
     latestClaimsPageKeyRef.current = pageKey
     const cached = claimsPageCacheRef.current.get(pageKey)
     const now = Date.now()
@@ -1897,6 +1906,9 @@ const Nhis = () => {
     const activeRequest = claimsPageRequestsRef.current.get(pageKey)
     if (!options.force && activeRequest) return activeRequest
 
+    const controller = new AbortController()
+    claimsPageAbortRef.current = { key: pageKey, controller }
+
     const request = (async () => {
     try {
       setClaimsPageLoading(true)
@@ -1905,9 +1917,10 @@ const Nhis = () => {
         page,
         pageSize: claimsPageSize,
         includeTotal: shouldLoadTotal,
+        signal: controller.signal,
       })
       // An older search must not repaint results from a newer request.
-      if (latestClaimsPageKeyRef.current !== pageKey) return
+      if (controller.signal.aborted || latestClaimsPageKeyRef.current !== pageKey) return
       setClaims(result.claims || [])
       if (result.total != null) {
         setClaimsTotal(Number(result.total || 0))
@@ -1938,12 +1951,12 @@ const Nhis = () => {
         counted: result.total != null,
       })
     } catch (err) {
-      if (latestClaimsPageKeyRef.current === pageKey) setError(err.message || 'Unable to load NHIS claims.')
+      if (!controller.signal.aborted && latestClaimsPageKeyRef.current === pageKey) setError(err.message || 'Unable to load NHIS claims.')
     } finally {
       if (claimsPageRequestsRef.current.get(pageKey) === request) {
         claimsPageRequestsRef.current.delete(pageKey)
       }
-      if (latestClaimsPageKeyRef.current === pageKey) setClaimsPageLoading(false)
+      if (!controller.signal.aborted && latestClaimsPageKeyRef.current === pageKey) setClaimsPageLoading(false)
     }
     })()
     claimsPageRequestsRef.current.set(pageKey, request)
@@ -1956,21 +1969,28 @@ const Nhis = () => {
       return
     }
 
-    if (claimIssueCountsLoadPromiseRef.current) {
-      return claimIssueCountsLoadPromiseRef.current
+    // Identical filters share one request. A different search starts its own,
+    // and an older response must not overwrite the newer one.
+    const countFilters = {
+      ...getClaimServerFilters(),
+      organizationType,
+      issueCountMaxRows: NHIS_CLAIM_ISSUE_BADGE_SCAN_LIMIT,
+    }
+    const countKey = JSON.stringify(countFilters)
+    if (claimIssueCountsLoadPromiseRef.current?.key === countKey) {
+      return claimIssueCountsLoadPromiseRef.current.promise
     }
 
+    let countRequest
     try {
       setClaimIssueCountsLoading(true)
-      const countRequest = getNhisClaimIssueCounts({
-        ...getClaimServerFilters(),
-        organizationType,
-        issueCountMaxRows: NHIS_CLAIM_ISSUE_BADGE_SCAN_LIMIT,
-      })
-      claimIssueCountsLoadPromiseRef.current = countRequest
+      countRequest = getNhisClaimIssueCounts(countFilters)
+      claimIssueCountsLoadPromiseRef.current = { key: countKey, promise: countRequest }
       const counts = await countRequest
+      if (claimIssueCountsLoadPromiseRef.current?.promise !== countRequest) return
       setClaimIssueCounts(counts || { all: 0 })
     } catch (countError) {
+      if (claimIssueCountsLoadPromiseRef.current?.promise !== countRequest) return
       console.warn('[NHIS] Claim issue counts could not be loaded.', {
         code: countError?.code || null,
         message: countError?.message || String(countError),
@@ -1979,8 +1999,10 @@ const Nhis = () => {
       })
       setClaimIssueCounts({ all: 0 })
     } finally {
-      claimIssueCountsLoadPromiseRef.current = null
-      setClaimIssueCountsLoading(false)
+      if (claimIssueCountsLoadPromiseRef.current?.promise === countRequest) {
+        claimIssueCountsLoadPromiseRef.current = null
+        setClaimIssueCountsLoading(false)
+      }
     }
   }, [getClaimServerFilters, organizationType])
 
@@ -2004,12 +2026,12 @@ const Nhis = () => {
     return loadedPatients || []
   }, [])
 
-  const loadPrescribingRecords = useCallback(async () => {
+  const loadPrescribingRecords = useCallback(async (options = {}) => {
     try {
       setPrescribingRecordsLoading(true)
       const [facilityRows, prescriberRows] = await Promise.all([
         listNhisPrescribingFacilities({ status: 'all', all: true }),
-        listNhisPrescribers({ status: 'all', all: true }),
+        listNhisPrescribers({ status: 'all', all: true, force: options.force === true }),
       ])
       setPrescribingFacilities((facilityRows || []).filter(isValidPrescribingFacilityRecord))
       setPrescribers((prescriberRows || []).filter(isValidPrescriberRecord))
@@ -7405,7 +7427,7 @@ const Nhis = () => {
               />
             </div>
             <span className="catalog-count">{filteredPrescribers.length} prescribers</span>
-            <button type="button" className="btn btn-secondary" onClick={loadPrescribingRecords} disabled={prescribingRecordsLoading}>
+            <button type="button" className="btn btn-secondary" onClick={() => loadPrescribingRecords({ force: true })} disabled={prescribingRecordsLoading}>
               Refresh
             </button>
           </div>
@@ -7514,7 +7536,7 @@ const Nhis = () => {
               />
             </div>
             <span className="catalog-count">{filteredPrescribingFacilities.length} facilities</span>
-            <button type="button" className="btn btn-secondary" onClick={loadPrescribingRecords} disabled={prescribingRecordsLoading}>
+            <button type="button" className="btn btn-secondary" onClick={() => loadPrescribingRecords({ force: true })} disabled={prescribingRecordsLoading}>
               Refresh
             </button>
           </div>

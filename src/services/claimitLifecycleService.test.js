@@ -188,12 +188,14 @@ it('retries a transient recording failure once, but never retries a deterministi
     expect(await recordCxfExport(makeClaims(2), new Uint8Array([1]), null, { retryDelayMs: 0 })).toBeNull()
     expect(supabase.rpc).toHaveBeenCalledTimes(3)
 
-    supabase.rpc.mockClear()
-    supabase.rpc.mockResolvedValue({ data: null, error: { code: '40001', message: 'Claim changed during export; regenerate the file.' } })
-    const changed = await recordCxfExport(makeClaims(2), new Uint8Array([1]), null, { retryDelayMs: 0 })
-    expect(changed).toMatchObject({ warnings: ['EXPORT_AUDIT_NOT_RECORDED'], recording: { requiresRegeneration: true } })
-    await retryCxfRecording(changed.recording)
-    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    for (const code of ['PT409', '40001']) {
+      supabase.rpc.mockClear()
+      supabase.rpc.mockResolvedValue({ data: null, error: { code, message: 'Claim changed during export; regenerate the file.' } })
+      const changed = await recordCxfExport(makeClaims(2), new Uint8Array([1]), null, { retryDelayMs: 0 })
+      expect(changed).toMatchObject({ warnings: ['EXPORT_AUDIT_NOT_RECORDED'], recording: { requiresRegeneration: true } })
+      await retryCxfRecording(changed.recording)
+      expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    }
   })
   log.mockRestore()
 })

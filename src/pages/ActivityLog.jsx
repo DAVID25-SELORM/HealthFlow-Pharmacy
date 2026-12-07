@@ -41,6 +41,11 @@ export default function ActivityLog() {
   const [actors, setActors] = useState([])
   const [eventTypes, setEventTypes] = useState([])
   const [searchTerm, setSearchTerm] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 400)
+    return () => clearTimeout(timer)
+  }, [searchTerm])
   const [actorUserId, setActorUserId] = useState('')
   const [eventType, setEventType] = useState('')
   const [period, setPeriod] = useState('all')
@@ -68,6 +73,8 @@ export default function ActivityLog() {
       // Wait for AuthContext to resolve the current user before requesting
       // their tenant-scoped audit trail.
       if (authLoading) return
+      // A page reset while typing must not fetch the previous search again.
+      if (searchTerm.trim() !== debouncedSearch) return
       setLoading(true)
       setError('')
 
@@ -89,7 +96,7 @@ export default function ActivityLog() {
           toDate: toDate || null,
           actorUserId: actorUserId || null,
           eventType: eventType || null,
-          search: searchTerm.trim() || null,
+          search: debouncedSearch || null,
         })
         if (!isMounted) return
         setLogs(Array.isArray(result?.logs) ? result.logs : [])
@@ -109,7 +116,7 @@ export default function ActivityLog() {
 
     void fetchLogs()
     return () => { isMounted = false }
-  }, [actorUserId, authLoading, eventType, fromDate, organizationId, page, searchTerm, toDate, period, year, month])
+  }, [actorUserId, authLoading, eventType, fromDate, organizationId, page, searchTerm, debouncedSearch, toDate, period, year, month])
 
   const hasNextPage = page * ACTIVITY_LOG_PAGE_SIZE < total
   const showingFrom = logs.length === 0 ? 0 : (page - 1) * ACTIVITY_LOG_PAGE_SIZE + 1

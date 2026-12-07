@@ -27,6 +27,18 @@ const defaultResult = {
 }
 
 describe('ActivityLog', () => {
+  it('debounces rapid search changes into one request', async () => {
+    render(<ActivityLog />)
+    await screen.findByText('Akosua Claims')
+    mocks.invokeTierAccess.mockClear()
+    const search = screen.getByRole('searchbox', { name: /search activity logs/i })
+    fireEvent.change(search, { target: { value: 'N' } })
+    fireEvent.change(search, { target: { value: 'NH' } })
+    fireEvent.change(search, { target: { value: 'NHIS' } })
+    expect(mocks.invokeTierAccess).not.toHaveBeenCalled()
+    await waitFor(() => expect(mocks.invokeTierAccess).toHaveBeenCalledTimes(1))
+    expect(mocks.invokeTierAccess).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'NHIS' }))
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }

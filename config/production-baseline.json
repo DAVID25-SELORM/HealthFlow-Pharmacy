@@ -7,7 +7,7 @@
   "edgeFunctionCount": 7,
   "testFileCount": 148,
   "criticalFiles": {
-    "src/services/nhisService.js": "846482f034543a0d57a1cd4b7e9c5f15917c1ede20b45f17b4559235376e8ec0",
+    "src/services/nhisService.js": "ed996dfbf1c64248acab047ce73128016beeeb5b981f783d91678e6d2b9c893d",
     "src/context/AuthContext.jsx": "43b43e00dc1fb61399d76d5be9354f0f266feec1169c46dad732e67d7cdac86a",
     "src/services/recycleBinService.js": "94f0fd814bda811b3c234769426d57257a0f8120e90df8bffc87ae9ebfbcabe9",
     "src/services/offlineInstallerReleaseService.js": "d656396c7cce60b3e007ffec4f4aa4f8d63f931ab022cbef3cdcdc02755c9c13",
@@ -97,5 +97,10 @@
     "date": "2026-11-25",
     "impactReport": "docs/offline-connection-impact-2026-11-25.md",
     "description": "Offline staff stay signed in after a refresh: the offline session's role is saved before the screens load. Offline sign-in paths only"
+  },
+  "pendingExportConflictHandling": {
+    "date": "2026-12-07",
+    "impactReport": "docs/export-conflict-and-search-load-impact-2026-12-07.md",
+    "description": "Recognise PT409 claim-changed conflicts and cancel outdated NHIS searches"
   }
 }

@@ -6087,12 +6087,14 @@ export const getAllNhisClaims = async (filters = {}) => {
 
 export const getNhisClaimsPage = async (filters = {}) => {
   if (shouldUseBranchServer()) {
+    const localFilters = { ...filters }
+    delete localFilters.signal
     if (getConnectivityState().internetAvailable === false) {
       const issueFilter = normalizeText(filters.issueFilter || filters.issue_filter)
       if (issueFilter && issueFilter !== 'all') {
         const { page, pageSize, from, to } = getNhisClaimPageOptions(filters)
         const rows = await listBranchRecords('nhis/claims', {
-          ...filters,
+          ...localFilters,
           limit: 100000,
           offset: 0,
         })
@@ -6110,7 +6112,7 @@ export const getNhisClaimsPage = async (filters = {}) => {
       }
 
       const rows = await listBranchRecords('nhis/claims', {
-        ...filters,
+        ...localFilters,
         limit: 100000,
         offset: 0,
       })
@@ -7090,7 +7092,7 @@ export const updateNhisClaim = async (id, claimData, medicines, options = {}) =>
       }
     )
     if (correctionError) {
-      if (correctionError.code === '40001' || /modified by another user/i.test(correctionError.message || '')) {
+      if (['PT409', '40001'].includes(correctionError.code) || /modified by another user/i.test(correctionError.message || '')) {
         const conflict = new Error('This claim was modified by another user. Reload the latest version before saving.')
         throw Object.assign(conflict, { code: 'NHIS_CLAIM_CONFLICT' })
       }
