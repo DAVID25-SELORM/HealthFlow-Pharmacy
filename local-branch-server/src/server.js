@@ -111,6 +111,7 @@ import {
   requeueOutboxStrandedByOutage,
   retrySyncIssue,
   syncPendingOutbox,
+  syncPendingShifts,
 } from './supabaseSync.js'
 import { startSyncWorker, stopSyncWorker, waitForSyncWorkerIdle } from './syncWorker.js'
 import { startBackupScheduler, stopBackupScheduler, waitForBackupIdle } from './backupScheduler.js'
@@ -1769,7 +1770,9 @@ app.get('/api/sync/status', (_request, response) => {
 
 app.post('/api/sync/run', async (_request, response, next) => {
   try {
-    response.json(await syncPendingOutbox())
+    const result = await syncPendingOutbox()
+    if (!result.offline) await syncPendingShifts()
+    response.json(result)
   } catch (error) {
     next(error)
   }

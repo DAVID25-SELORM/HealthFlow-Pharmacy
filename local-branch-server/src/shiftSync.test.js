@@ -12,7 +12,7 @@ describe('offline shift sync', () => {
     const script = `
       const { db, closeDatabase } = await import(${moduleUrl('db.js')});
       const sales = await import(${moduleUrl('salesRepository.js')});
-      const { syncPendingOutbox } = await import(${moduleUrl('supabaseSync.js')});
+      const { syncPendingOutbox, syncPendingShifts } = await import(${moduleUrl('supabaseSync.js')});
       let cloudReady = false;
       const pushed = [];
       globalThis.fetch = async (url, options) => {
@@ -32,13 +32,13 @@ describe('offline shift sync', () => {
       const shift = sales.openLocalPosSession({ userId: 'staff-test', organizationId: 'org-test', branchId: 'branch-test', openingCash: 20 });
       sales.createLocalSale({ items: [{ drugId: 'd1', name: 'Test', quantity: 1, price: 2.5 }], paymentMethod: 'cash', amountPaid: 2.5, soldBy: 'staff-test', organizationId: 'org-test', branchId: 'branch-test', shiftId: shift.id });
       sales.addLocalPosCashMovement({ sessionId: shift.id, userId: 'staff-test', movementType: 'cash_out', amount: 4, direction: 'out', description: 'Float top-up' });
-      await syncPendingOutbox();
+      await syncPendingOutbox(); await syncPendingShifts();
       const waiting = db.prepare('SELECT sync_status FROM local_pos_sessions WHERE id = ?').get(shift.id).sync_status;
       cloudReady = true;
-      await syncPendingOutbox();
+      await syncPendingOutbox(); await syncPendingShifts();
       sales.closeLocalPosSession({ id: shift.id, userId: 'staff-test', countedCash: 18.5 });
-      await syncPendingOutbox();
-      await syncPendingOutbox();
+      await syncPendingOutbox(); await syncPendingShifts();
+      await syncPendingOutbox(); await syncPendingShifts();
       const finalStatus = db.prepare('SELECT sync_status FROM local_pos_sessions WHERE id = ?').get(shift.id).sync_status;
       const saleStatus = db.prepare('SELECT sync_status FROM sales').get().sync_status;
       closeDatabase();

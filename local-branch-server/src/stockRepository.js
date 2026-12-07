@@ -98,7 +98,7 @@ const recordMovement = ({ drug, delta, userId, notes, createdAt }) => {
     createdBy: userId || null,
     createdAt,
   })
-  queue('stock.adjusted', id, {
+  queue('stock.adjusted', drug.id, {
     local_id: id,
     drug_id: drug.id,
     delta,

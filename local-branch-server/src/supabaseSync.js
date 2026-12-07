@@ -514,7 +514,7 @@ const markShiftMovementsSynced = db.prepare(`
 
 // Shifts and manual cash movements are pushed on their own track (not the outbox) so a cloud that
 // has not been updated yet simply leaves them waiting instead of burning retry attempts.
-const syncPendingShifts = async (supabase) => {
+const runPendingShiftSync = async (supabase) => {
   const result = { synced: 0, waiting: 0 }
   for (const row of pendingShiftRows.all()) {
     const movements = shiftMovementsForSync.all(row.id)
@@ -569,7 +569,6 @@ const syncPendingShifts = async (supabase) => {
 
 const runPendingOutboxSync = async ({ limit = 25 } = {}) => {
   const supabase = createSupabaseClient()
-  await syncPendingShifts(supabase).catch(() => null)
   const rows = pendingOutbox.all(
     MAX_TRANSIENT_ATTEMPTS,
     nowIso(),
@@ -676,6 +675,17 @@ export const syncPendingOutbox = async (options = {}) => {
   } finally {
     syncPendingOutboxPromise = null
   }
+}
+
+let syncPendingShiftsPromise = null
+// Called after an outbox round (so the shift's sales are already in the cloud), not from inside it: the outbox
+// round has its own lost-connection handling that must not be disturbed by extra requests.
+export const syncPendingShifts = async () => {
+  if (!syncPendingShiftsPromise) {
+    syncPendingShiftsPromise = runPendingShiftSync(createSupabaseClient())
+      .finally(() => { syncPendingShiftsPromise = null })
+  }
+  return syncPendingShiftsPromise
 }
 
 export const getSyncStatus = () => {
