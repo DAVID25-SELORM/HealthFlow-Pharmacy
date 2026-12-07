@@ -85,6 +85,7 @@ import {
   buildNhisPosAttendanceMismatchNote,
 } from '../utils/nhisPosCccGeneration'
 import { getInStockPosDrugs } from '../utils/posInventory'
+import { formatExpiryDate, getExpiredSaleMessage, isExpiredMedicine } from '../utils/medicineExpiry'
 import {
   normalizeNhiaMemberNumber,
   validateNhiaMemberNumberFormat,
@@ -983,6 +984,11 @@ const Sales = () => {
       notify('Open a shift before selecting medicines.', 'warning')
       return
     }
+    // SALES-002: expired medicines are never sold.
+    if (isExpiredMedicine(drug)) {
+      notify(getExpiredSaleMessage(drug), 'warning')
+      return
+    }
     // ✅ NHIS PHARMACY LEVEL PATCH START
     if (!validateDrugForFacilityLevel(drug)) {
       return
@@ -1032,6 +1038,7 @@ const Sales = () => {
           nhisListed: Boolean(drug.is_nhis_listed),
           genericName: drug.generic_name || null,
           unit: drug.unit || 'unit',
+          expiryDate: drug.expiry_date || null,
           // ✅ NHIS PHARMACY LEVEL PATCH START
           medicineAccessLevel: drug.medicine_access_level || drug.medicineAccessLevel || null,
           requiredPharmacyLevel: drug.required_pharmacy_level || drug.requiredPharmacyLevel || null,
@@ -1937,6 +1944,18 @@ const Sales = () => {
 
     if (!activeShift?.id) {
       notify('Open a shift before completing sales.', 'warning')
+      return
+    }
+
+    // SALES-002: a restored or long-open cart can hold a medicine that has since expired.
+    const expiredLine = cart
+      .map((item) => ({
+        name: item.name,
+        expiry_date: drugs.find((drug) => drug.id === item.id)?.expiry_date || item.expiryDate,
+      }))
+      .find((line) => isExpiredMedicine(line))
+    if (expiredLine) {
+      notify(getExpiredSaleMessage(expiredLine), 'warning')
       return
     }
 
@@ -3446,6 +3465,7 @@ const Sales = () => {
                   const reserved = getReservedQty(drug.id)
                   const remaining = Math.max(0, Number.parseFloat(drug.quantity || 0) - reserved)
                   const soldOut = remaining <= 0
+                  const expired = isExpiredMedicine(drug)
                   const retailPrice = getEffectiveSellingPrice(drug)
                   const nhisPrice = getNhisCatalogPrice(drug)
 
@@ -3454,7 +3474,7 @@ const Sales = () => {
                       key={drug.id}
                       className="drug-card"
                       onClick={() => addToCart(drug)}
-                      disabled={soldOut || posLocked}
+                      disabled={soldOut || expired || posLocked}
                     >
                       <span className="drug-name">{drug.name}</span>
                       <span className="drug-batch">{drug.batch_number || 'No batch'}</span>
@@ -3469,8 +3489,10 @@ const Sales = () => {
                         </span>
                       )}
                       {/* ✅ NHIS PHARMACY LEVEL PATCH END */}
-                      <span className={`drug-stock ${soldOut ? 'sold-out' : ''}`}>
-                        {soldOut ? 'Out of stock' : `${remaining} in stock`}
+                      <span className={`drug-stock ${soldOut || expired ? 'sold-out' : ''}`}>
+                        {expired
+                          ? `Expired ${formatExpiryDate(drug)}`
+                          : soldOut ? 'Out of stock' : `${remaining} in stock`}
                       </span>
                     </button>
                   )

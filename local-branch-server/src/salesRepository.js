@@ -425,6 +425,12 @@ export const createLocalSale = db.transaction((saleData) => {
       throw new Error(`Drug ${drugId} is not available in the local inventory.`)
     }
 
+    // SALES-002: expired medicines are never sold; the expiry date itself is the last day of sale.
+    const expiry = String(drug.expiry_date || '').slice(0, 10)
+    if (expiry && expiry < nowIso().slice(0, 10)) {
+      throw new Error(`${drug.name} expired on ${expiry} and cannot be sold. If the date is wrong, correct it in Inventory.`)
+    }
+
     const quantity = assertPositiveQuantity(item.quantity, 'Item quantity')
     const unitPrice = toMoney(item.price ?? item.unitPrice ?? drug.price, 0)
     if (unitPrice < 0) {
