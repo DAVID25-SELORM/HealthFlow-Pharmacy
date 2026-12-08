@@ -396,7 +396,11 @@ export const refundSale = async ({ saleId, reason, role, canRefund = false }) =>
   return data
 }
 
-// Get all sales
+const SALES_PAGE_SIZE = 1000
+const SALES_MAX_PAGES = 200
+
+// Get all sales. The cloud returns at most 1,000 rows per request and these rows are totalled on the
+// Dashboard, so they are read page by page: all of them, or an error, never a silently shortened list.
 export const getAllSales = async (filters = {}) => {
   const selectCols = filters.columns || `
     *,
@@ -406,37 +410,55 @@ export const getAllSales = async (filters = {}) => {
     ),
     patients (full_name)
   `
-  let query = supabase
-    .from('sales')
-    .select(selectCols)
-    .order('sale_date', { ascending: false })
-  
-  // Apply filters
-  if (filters.startDate) {
-    query = query.gte('sale_date', filters.startDate)
-  }
-  
-  if (filters.endDate) {
-    query = query.lte('sale_date', filters.endDate)
-  }
-  
-  if (filters.paymentMethod) {
-    query = query.eq('payment_method', filters.paymentMethod)
-  }
-  
-  if (filters.paymentStatus) {
-    query = query.eq('payment_status', filters.paymentStatus)
+  const buildQuery = () => {
+    let query = supabase
+      .from('sales')
+      .select(selectCols)
+      .order('sale_date', { ascending: false })
+      // Sales can share a time; the id keeps pages from overlapping or skipping.
+      .order('id', { ascending: false })
+
+    // Apply filters
+    if (filters.startDate) {
+      query = query.gte('sale_date', filters.startDate)
+    }
+
+    if (filters.endDate) {
+      query = query.lte('sale_date', filters.endDate)
+    }
+
+    if (filters.paymentMethod) {
+      query = query.eq('payment_method', filters.paymentMethod)
+    }
+
+    if (filters.paymentStatus) {
+      query = query.eq('payment_status', filters.paymentStatus)
+    }
+
+    // BRANCH-001: staff who belong to a branch see that branch's sales only.
+    if (filters.branchId) {
+      query = query.eq('branch_id', filters.branchId)
+    }
+
+    return query
   }
 
-  // BRANCH-001: staff who belong to a branch see that branch's sales only.
-  if (filters.branchId) {
-    query = query.eq('branch_id', filters.branchId)
+  const sales = []
+  const seen = new Set()
+  for (let page = 0; page < SALES_MAX_PAGES; page += 1) {
+    const { data, error } = await buildQuery().range(page * SALES_PAGE_SIZE, (page + 1) * SALES_PAGE_SIZE - 1)
+    if (error) throw error
+
+    for (const sale of data || []) {
+      // A sale uploaded while we page can push a row onto the next page; count it once.
+      if (sale.id && seen.has(sale.id)) continue
+      if (sale.id) seen.add(sale.id)
+      sales.push(sale)
+    }
+
+    if (!data || data.length < SALES_PAGE_SIZE) return sales
   }
-  
-  const { data, error } = await query
-  
-  if (error) throw error
-  return data
+  throw new Error('There are too many sales to total here.')
 }
 
 // Get sale by ID
