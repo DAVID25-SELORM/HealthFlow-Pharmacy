@@ -102,6 +102,48 @@ describe('TenantAdmin', () => {
     })
   })
 
+  it('asks before saving a status or tier picked in the facility list', async () => {
+    mocks.getTenantAdminDashboard.mockResolvedValue({
+      organizations: [{
+        id: 'org-1', name: 'Alpha Pharmacy', subdomain: 'alpha', status: 'active', subscription_tier: 'pro',
+        created_at: '2026-04-01T09:00:00.000Z',
+      }],
+      userCounts: {}, branchCounts: {},
+    })
+    const asked = []
+    let answer = false
+    const respond = (event) => {
+      event.detail.markHandled()
+      asked.push(event.detail)
+      event.detail.resolve(answer)
+    }
+    window.addEventListener('healthflow:app-dialog', respond)
+
+    render(<TenantAdmin />)
+    const status = await screen.findByDisplayValue('Active', { selector: 'select.status-select' })
+    const tier = screen.getByDisplayValue('Professional', { selector: 'select.tier-select' })
+
+    fireEvent.change(status, { target: { value: 'suspended' } })
+    fireEvent.change(tier, { target: { value: 'basic' } })
+
+    await waitFor(() => expect(asked).toHaveLength(2))
+    expect(asked[0].title).toBe('Change status for "Alpha Pharmacy"?')
+    expect(asked[0].warning).toContain('locked out')
+    expect(asked[1].title).toBe('Change tier for "Alpha Pharmacy"?')
+    expect(mocks.updateOrganizationStatus).not.toHaveBeenCalled()
+    expect(mocks.updateSubscriptionTier).not.toHaveBeenCalled()
+    expect(status).toHaveValue('active')
+    expect(tier).toHaveValue('pro')
+
+    answer = true
+    fireEvent.change(status, { target: { value: 'suspended' } })
+    await waitFor(() => expect(mocks.updateOrganizationStatus).toHaveBeenCalledWith('org-1', 'suspended'))
+    fireEvent.change(await screen.findByDisplayValue('Professional', { selector: 'select.tier-select' }), { target: { value: 'basic' } })
+    await waitFor(() => expect(mocks.updateSubscriptionTier).toHaveBeenCalledWith('org-1', 'basic'))
+
+    window.removeEventListener('healthflow:app-dialog', respond)
+  })
+
   it('sends only the dates the administrator changed when saving a facility', async () => {
     mocks.getTenantAdminDashboard.mockResolvedValue({
       organizations: [{
