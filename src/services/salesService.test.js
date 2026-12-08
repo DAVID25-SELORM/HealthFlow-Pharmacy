@@ -311,7 +311,7 @@ describe('salesService.refundSale', () => {
 describe('sales reads are limited to one branch when asked (BRANCH-001)', () => {
   const makeQuery = (result = { data: [], error: null }) => {
     const query = {}
-    for (const method of ['select', 'order', 'gte', 'lte', 'eq', 'limit']) {
+    for (const method of ['select', 'order', 'gte', 'lte', 'eq', 'limit', 'range']) {
       query[method] = vi.fn(() => query)
     }
     query.then = (resolve, reject) => Promise.resolve(result).then(resolve, reject)
@@ -352,5 +352,32 @@ describe('sales reads are limited to one branch when asked (BRANCH-001)', () => 
     mocks.from.mockReturnValueOnce(unscoped)
     await getAllSales({ paymentStatus: 'completed' })
     expect(unscoped.eq.mock.calls.filter(([column]) => column === 'branch_id')).toHaveLength(0)
+  })
+
+  const saleRows = (from, count) => Array.from({ length: count }, (_, index) => ({ id: `sale-${from + index}` }))
+
+  it('reads past the 1,000-row limit, with the same filters on every page', async () => {
+    const first = makeQuery({ data: saleRows(0, 1000), error: null })
+    // The last row of page one appears again: a sale arrived while paging.
+    const second = makeQuery({ data: saleRows(999, 501), error: null })
+    mocks.from.mockReturnValueOnce(first).mockReturnValueOnce(second)
+
+    const sales = await getAllSales({ paymentStatus: 'completed', branchId: 'branch-b' })
+
+    expect(sales).toHaveLength(1500)
+    expect(new Set(sales.map((sale) => sale.id)).size).toBe(1500)
+    expect(first.range).toHaveBeenCalledWith(0, 999)
+    expect(second.range).toHaveBeenCalledWith(1000, 1999)
+    expect(second.eq).toHaveBeenCalledWith('payment_status', 'completed')
+    expect(second.eq).toHaveBeenCalledWith('branch_id', 'branch-b')
+    expect(second.order).toHaveBeenCalledWith('id', { ascending: false })
+  })
+
+  it('fails instead of returning part of the sales when a later page cannot be read', async () => {
+    mocks.from
+      .mockReturnValueOnce(makeQuery({ data: saleRows(0, 1000), error: null }))
+      .mockReturnValueOnce(makeQuery({ data: null, error: new Error('page two failed') }))
+
+    await expect(getAllSales()).rejects.toThrow('page two failed')
   })
 })
