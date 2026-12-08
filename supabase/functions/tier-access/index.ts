@@ -11,6 +11,7 @@ import {
   isInsuranceAction,
   type InsuranceAction,
 } from '../_shared/insuranceBilling.ts'
+import { getClaimBranchScope, isClaimInBranchScope, limitClaimsToBranch } from '../_shared/claimBranchScope.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import {
@@ -2738,7 +2739,8 @@ const generateClaimNumber = async (adminClient: ReturnType<typeof createAdminCli
 const getClaims = async (
   adminClient: ReturnType<typeof createAdminClient>,
   organizationId: string,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  branchScope: string | null
 ) => {
   const filters = (payload.filters || {}) as Record<string, unknown>
 
@@ -2754,6 +2756,8 @@ const getClaims = async (
   const claimId = normalizeText(filters.id)
   const branchId = normalizeText(filters.branchId)
   const limit = parsePositiveInteger(filters.limit, 0)
+
+  query = limitClaimsToBranch(query, branchScope)
 
   if (claimId) {
     query = query.eq('id', claimId)
@@ -2812,12 +2816,13 @@ const getClaims = async (
 
 const getClaimsStatistics = async (
   adminClient: ReturnType<typeof createAdminClient>,
-  organizationId: string
+  organizationId: string,
+  branchScope: string | null
 ) => {
-  const { data, error } = await adminClient
-    .from('claims')
-    .select('claim_status, total_amount')
-    .eq('organization_id', organizationId)
+  const { data, error } = await limitClaimsToBranch(
+    adminClient.from('claims').select('claim_status, total_amount').eq('organization_id', organizationId),
+    branchScope
+  )
 
   if (error) {
     throw error
@@ -3251,7 +3256,8 @@ const updateClaim = async (
   requesterProfile: RequesterProfile,
   organizationId: string,
   claimId: string,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  branchScope: string | null
 ) => {
   requireClaimsAccess(requesterProfile, 'Only claims staff can edit claims.')
 
@@ -3263,7 +3269,7 @@ const updateClaim = async (
 
   const { data: existingClaim, error: existingClaimError } = await adminClient
     .from('claims')
-    .select('id, claim_number, claim_status, billing_stage, bill_id, insurance_bills (status)')
+    .select('id, claim_number, claim_status, billing_stage, bill_id, branch_id, insurance_bills (status)')
     .eq('id', claimId)
     .eq('organization_id', organizationId)
     .maybeSingle()
@@ -3272,7 +3278,7 @@ const updateClaim = async (
     throw existingClaimError
   }
 
-  if (!existingClaim) {
+  if (!existingClaim || !isClaimInBranchScope(existingClaim, branchScope)) {
     throw new Error('Claim not found.')
   }
 
@@ -3284,16 +3290,12 @@ const updateClaim = async (
   const insuranceId = assertRequiredText(claimData.insuranceId, 'Insurance ID')
   const items = buildClaimItems(itemsInput)
   const totalAmount = items.reduce((sum, item) => sum + item.total_price, 0)
-  const branchId = await getBranchIdForInventoryRequest(adminClient, organizationId, requesterProfile, {
-    branchId: normalizeText(claimData.branchId),
-  })
-
+  // An edit never moves a claim to another branch: it stays with the branch that served the visit.
   const updatePayload = {
     patient_id: normalizeText(claimData.patientId) || null,
     patient_name: patientName,
     insurance_provider: insuranceProvider,
     insurance_id: insuranceId,
-    branch_id: branchId,
     service_date: normalizeNhiaServiceDate(claimData.serviceDate) || toNhisCalendarDate(),
     total_amount: totalAmount,
     prescription_url: normalizeText(claimData.prescriptionUrl) || null,
@@ -3356,13 +3358,14 @@ const updateClaimStatus = async (
   organizationId: string,
   claimId: string,
   nextStatus: 'approved' | 'rejected',
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  branchScope: string | null
 ) => {
   requireClaimsAccess(requesterProfile, 'Only claims staff can update claim status.')
 
   const { data: existingClaim, error: existingClaimError } = await adminClient
     .from('claims')
-    .select('id, billing_stage, bill_id, total_amount')
+    .select('id, billing_stage, bill_id, total_amount, branch_id')
     .eq('id', claimId)
     .eq('organization_id', organizationId)
     .maybeSingle()
@@ -3371,7 +3374,7 @@ const updateClaimStatus = async (
     throw existingClaimError
   }
 
-  if (!existingClaim) {
+  if (!existingClaim || !isClaimInBranchScope(existingClaim, branchScope)) {
     throw new Error('Claim not found.')
   }
 
@@ -6661,16 +6664,23 @@ Deno.serve(async (request) => {
         return json(await createClaim(adminClient, requesterProfile, organizationId, payload))
       }
 
+      const branchScope = await getClaimBranchScope(
+        adminClient,
+        organizationId,
+        requesterProfile.branch_id,
+        requesterHasAnyRole(requesterProfile, ['admin', 'super_admin'])
+      )
+
       if (action === 'update_claim') {
         const claimId = assertRequiredText(payload.id, 'Claim id')
-        return json(await updateClaim(adminClient, requesterProfile, organizationId, claimId, payload))
+        return json(await updateClaim(adminClient, requesterProfile, organizationId, claimId, payload, branchScope))
       }
 
       requireClaimsAccess(requesterProfile, 'Only claims staff can access claims.')
 
       if (action === 'get_claims_workspace') {
         const [claims, patientData, drugs] = await Promise.all([
-          getClaims(adminClient, organizationId, payload),
+          getClaims(adminClient, organizationId, payload, branchScope),
           getPatientWorkspaceData(adminClient, organizationId, { includeVisitStats: false }),
           getDrugs(adminClient, requesterProfile, organizationId, {
             includeCatalog: false,
@@ -6686,7 +6696,7 @@ Deno.serve(async (request) => {
       }
 
       if (action === 'get_claims') {
-        return json({ claims: await getClaims(adminClient, organizationId, payload) })
+        return json({ claims: await getClaims(adminClient, organizationId, payload, branchScope) })
       }
 
       if (action === 'get_recent_claims') {
@@ -6695,12 +6705,12 @@ Deno.serve(async (request) => {
             filters: {
               limit: parsePositiveInteger(payload.limit, 10),
             },
-          }),
+          }, branchScope),
         })
       }
 
       if (action === 'get_claims_statistics') {
-        return json(await getClaimsStatistics(adminClient, organizationId))
+        return json(await getClaimsStatistics(adminClient, organizationId, branchScope))
       }
 
       const claimId = assertRequiredText(payload.id, 'Claim id')
@@ -6712,7 +6722,8 @@ Deno.serve(async (request) => {
             organizationId,
             claimId,
             'approved',
-            payload
+            payload,
+            branchScope
           ),
         })
       }
@@ -6724,7 +6735,8 @@ Deno.serve(async (request) => {
           organizationId,
           claimId,
           'rejected',
-          payload
+          payload,
+          branchScope
         ),
       })
     }
