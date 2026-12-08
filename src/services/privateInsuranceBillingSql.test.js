@@ -226,6 +226,11 @@ describe('a refunded sale and the billing steps (INS-005)', () => {
     await db.query(`select delete_insurance_bill('${ORG}', '${ACTOR}', '${billId}')`)
     const again = await json(db, `select create_insurance_bill('${ORG}', '${ACTOR}', 'GLICO Healthcare', '2026-11-01', '2026-11-30')`)
     expect(again.claim_count).toBe(1)
+
+    // The billing safeguards survive the new stage.
+    await expect(db.exec(`update claims set bill_id = '${again.bill_id}' where id = '${C1}'`)).rejects.toThrow(/claims_billing_stage_check/)
+    await expect(db.exec(`update claims set billing_stage = 'to_bill' where bill_id = '${again.bill_id}'`)).rejects.toThrow(/claims_billing_stage_check/)
+    await expect(db.exec(`update claims set billing_stage = 'on_bill' where id = '${C3}'`)).rejects.toThrow(/claims_billing_stage_check/)
     await db.close()
   })
 })

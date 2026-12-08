@@ -28,8 +28,12 @@ alter table public.claims add constraint claims_claim_status_check
   check (claim_status in ('pending', 'approved', 'rejected', 'processing', 'cancelled'));
 
 alter table public.claims drop constraint if exists claims_billing_stage_check;
-alter table public.claims add constraint claims_billing_stage_check
-  check (billing_stage in ('to_bill', 'on_bill', 'submitted', 'cancelled'));
+alter table public.claims add constraint claims_billing_stage_check check (
+  billing_stage in ('to_bill', 'on_bill', 'submitted', 'cancelled')
+  and (billing_stage <> 'to_bill' or bill_id is null)
+  and (billing_stage <> 'on_bill' or bill_id is not null)
+  and (billing_stage <> 'cancelled' or bill_id is null)
+);
 
 -- The till writes "Auto-created from POS sale <number>." in the notes of every claim it makes.
 create or replace function public.claim_source_sale_id(p_org uuid, p_notes text)
