@@ -1020,16 +1020,17 @@ const deactivateBranchSyncClient = async (
   }
 }
 
-const deleteRowsByOrganization = async (
-  adminClient: ReturnType<typeof createAdminClient>,
-  tableName: string,
-  organizationId: string
-) => {
-  const { error } = await adminClient.from(tableName).delete().eq('organization_id', organizationId)
-
-  if (error && error.code !== '42P01') {
-    throw error
+// FACILITY-DELETE: every row goes in one database transaction, so a refusal leaves the facility whole.
+const describeFacilityDeleteFailure = (error: { code?: string | null; message?: string | null }) => {
+  if (error.code === 'PGRST202' || error.code === '42883') {
+    return 'Nothing was deleted. Facility deletion needs a database update that has not been applied yet.'
   }
+
+  if (error.code === '23503') {
+    return `Nothing was deleted. This facility has records that must be kept, so it cannot be deleted. Set its status to Cancelled instead. (${error.message})`
+  }
+
+  return `Nothing was deleted. ${error.message || 'The facility could not be deleted.'}`
 }
 
 const deleteTenant = async (
@@ -1077,41 +1078,12 @@ const deleteTenant = async (
 
   const authUserIds = (users || []).map((user) => normalizeText(user.id)).filter(Boolean)
 
-  const organizationTables = [
-    'shift_cash_movements',
-    'shifts',
-    'claim_payments',
-    'cashbook_entries',
-    'cashbook_sessions',
-    'expenses',
-    'expense_categories',
-    'nhis_claims',
-    'nhis_drugs',
-    'purchases',
-    'suppliers',
-    'claim_items',
-    'claims',
-    'sale_items',
-    'sales',
-    'stock_movements',
-    'audit_logs',
-    'pharmacy_settings',
-    'patients',
-    'drugs',
-    'branches',
-  ]
+  const { error: deleteRecordsError } = await adminClient.rpc('delete_facility_records', {
+    p_organization_id: organizationId,
+  })
 
-  for (const tableName of organizationTables) {
-    await deleteRowsByOrganization(adminClient, tableName, organizationId)
-  }
-
-  const { error: deleteOrganizationError } = await adminClient
-    .from('organizations')
-    .delete()
-    .eq('id', organizationId)
-
-  if (deleteOrganizationError) {
-    throw deleteOrganizationError
+  if (deleteRecordsError) {
+    throw new Error(describeFacilityDeleteFailure(deleteRecordsError))
   }
 
   const authDeleteFailures: string[] = []
