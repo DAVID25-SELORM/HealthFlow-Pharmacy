@@ -21,7 +21,7 @@ import {
   checkSubdomainAvailable,
 } from '../services/tenantAdminService'
 import { readLogoFileAsDataUrl } from '../utils/imageUpload'
-import { requestAppPrompt } from '../utils/appDialog'
+import { requestAppConfirmation, requestAppPrompt } from '../utils/appDialog'
 import { setOrganizationInterfaceFlag } from '../services/interfaceFlagService'
 import { INTERFACE_FLAGS, usesClassicNavigation } from '../utils/interfaceFlags'
 import './TenantAdmin.css'
@@ -93,6 +93,20 @@ const formatBillingStatus = (value) =>
   String(value || 'trial')
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (char) => char.toUpperCase())
+
+const TIER_LABELS = { trial: 'Trial', basic: 'Basic', pro: 'Professional', enterprise: 'Enterprise' }
+
+// The dropdowns in the facility list save straight away, so a slip must be catchable.
+const confirmListChange = (organization, what, from, to, warning) =>
+  requestAppConfirmation({
+    title: `Change ${what.toLowerCase()} for "${organization.name}"?`,
+    details: [
+      { label: `Current ${what.toLowerCase()}`, value: from },
+      { label: `New ${what.toLowerCase()}`, value: to },
+    ],
+    warning,
+    confirmText: `Change ${what.toLowerCase()}`,
+  })
 
 const formatOrganizationType = (value) => {
   const normalized = String(value || 'pharmacy')
@@ -246,9 +260,20 @@ const TenantAdmin = () => {
     }
   }
 
-  const handleStatusChange = async (orgId, newStatus) => {
+  const handleStatusChange = async (organization, newStatus) => {
+    const confirmed = await confirmListChange(
+      organization,
+      'Status',
+      formatBillingStatus(organization.status),
+      formatBillingStatus(newStatus),
+      ['suspended', 'cancelled'].includes(newStatus)
+        ? 'Staff at this facility will be locked out until it is reactivated.'
+        : ''
+    )
+    if (!confirmed) return
+
     try {
-      await updateOrganizationStatus(orgId, newStatus)
+      await updateOrganizationStatus(organization.id, newStatus)
       notify('Status updated', 'success')
       await load()
     } catch (err) {
@@ -256,9 +281,18 @@ const TenantAdmin = () => {
     }
   }
 
-  const handleTierChange = async (orgId, tier) => {
+  const handleTierChange = async (organization, tier) => {
+    const confirmed = await confirmListChange(
+      organization,
+      'Tier',
+      TIER_LABELS[organization.subscription_tier] || organization.subscription_tier,
+      TIER_LABELS[tier] || tier,
+      'This changes which features and limits the facility has.'
+    )
+    if (!confirmed) return
+
     try {
-      await updateSubscriptionTier(orgId, tier)
+      await updateSubscriptionTier(organization.id, tier)
       notify('Subscription tier updated', 'success')
       await load()
     } catch (err) {
@@ -907,7 +941,7 @@ const TenantAdmin = () => {
                         <select
                           className={`status-select status-${org.status}`}
                           value={org.status}
-                          onChange={(e) => handleStatusChange(org.id, e.target.value)}
+                          onChange={(e) => void handleStatusChange(org, e.target.value)}
                         >
                           <option value="trial">Trial</option>
                           <option value="active">Active</option>
@@ -919,7 +953,7 @@ const TenantAdmin = () => {
                         <select
                           className={`tier-select tier-${org.subscription_tier}`}
                           value={org.subscription_tier}
-                          onChange={(e) => handleTierChange(org.id, e.target.value)}
+                          onChange={(e) => void handleTierChange(org, e.target.value)}
                         >
                           <option value="trial">Trial</option>
                           <option value="basic">Basic</option>

@@ -1,6 +1,10 @@
 # Impact: Tenant Admin saves subscription details (2026-12-08)
 
-## Faults
+## Correction (checked on production, 2026-12-08)
+
+The live `guard_subscription_metadata` already allowed `service_role`; that change had been made on the database and was not in this repository. So fault 1 below, and the refusal described in fault 3, were **not happening in production**. The migration only brings the repository in line with the live rule. Fault 2 and the rewriting of dates in fault 3 were real. The tier dropdown was also already saving in production before this change.
+
+## Faults as read from the repository
 
 1. `guard_subscription_metadata` refused changes to tier, plan, billing status, notes and payment dates written by `tenant-signup`, because the server key carries no signed-in user.
 2. `tenant-signup` dropped `trial_ends_at` and `subscription_ends_at` before saving, while reporting success.
@@ -15,7 +19,6 @@
 ## Behaviour to expect
 
 - Clearing a date box and saving now clears that date.
-- The tier dropdown in the facility list now really saves, immediately and without confirmation (as the status dropdown already does).
 - A subscription end date earlier than the trial end date is refused.
 
 ## Rule
