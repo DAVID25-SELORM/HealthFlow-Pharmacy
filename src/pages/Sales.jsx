@@ -43,6 +43,7 @@ import {
 import { closeShift, getOpenShiftForUser, openShift } from '../services/shiftService'
 import { printReceipt, downloadReceiptPDF, formatSaleForReceipt } from '../services/receiptService'
 import { confirmAction } from '../utils/actionConfirmation'
+import { mayRefundSales } from '../utils/refundPermission'
 import { requestAppPrompt } from '../utils/appDialog'
 import {
   createOfflineSaleNumber,
@@ -363,8 +364,7 @@ const Sales = () => {
   const [onlinePaymentSettings, setOnlinePaymentSettings] = useState(null)
   const [branchServerBusy, setBranchServerBusy] = useState(false)
   const [branchSyncStatus, setBranchSyncStatus] = useState(null)
-  const canProcessRefund =
-    hasRole(role, ['admin', 'pharmacist']) || Boolean(profile?.can_refund)
+  const canProcessRefund = mayRefundSales(role, profile?.can_refund)
   const isAdmin = String(role || '').toLowerCase() === 'admin'
   const canViewLocalPosTechnicalDetails = hasRole(role, ['admin', 'pharmacist', 'branch_manager', 'super_admin'])
   const organizationType = normalizeOrganizationType(organization?.organization_type)
