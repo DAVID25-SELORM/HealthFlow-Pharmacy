@@ -258,7 +258,10 @@ export const getLocalReportBundle = (filters = {}) => {
       patientCount: patients.length,
       inventoryCount: drugs.length,
       purchasesCount: purchases.length,
-      purchaseAmount: purchases.reduce((sum, purchase) => sum + toMoney(purchase.total_amount || purchase.totalAmount), 0),
+      // drafts were never ordered and cancelled orders will not be supplied
+      purchaseAmount: purchases
+        .filter((purchase) => !['draft', 'cancelled'].includes(String(purchase.status || '').toLowerCase()))
+        .reduce((sum, purchase) => sum + toMoney(purchase.total_amount || purchase.totalAmount), 0),
       dailySales: getDailySales(completedSales),
     },
   }

@@ -75,4 +75,20 @@ describe('SuperAdminDashboard', () => {
     expect(screen.getByText('Beta Pharmacy needs its first branch.')).toBeInTheDocument()
     expect(screen.getByText('Beta Pharmacy is missing a contact email or phone number.')).toBeInTheDocument()
   })
+
+  it('counts every setup gap, not just the ones listed', async () => {
+    mocks.getTenantAdminDashboard.mockResolvedValue({
+      organizations: Array.from({ length: 12 }, (_, index) => ({
+        id: `org-${index}`, name: `Facility ${index}`, status: 'active', subscription_tier: 'basic',
+        created_at: '2026-04-01T09:00:00.000Z', email: 'a@b.test', phone: '+233 000 000 000',
+      })),
+      userCounts: {},
+      branchCounts: {},
+    })
+    render(<SuperAdminDashboard />)
+    await screen.findByText('Platform command center')
+    expect(screen.getByText('Setup gaps').parentElement).toHaveTextContent('24')
+    expect(screen.getByText('Attention Needed').closest('article')).toHaveTextContent('24')
+    expect(screen.getByText(/Showing 8 of 24 setup gaps/)).toBeInTheDocument()
+  })
 })

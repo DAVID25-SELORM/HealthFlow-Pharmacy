@@ -13,6 +13,7 @@ import {
 } from '../_shared/insuranceBilling.ts'
 import { getClaimBranchScope, isClaimInBranchScope, limitClaimsToBranch } from '../_shared/claimBranchScope.ts'
 import { fetchEveryClaim } from '../_shared/everyClaim.ts'
+import { planStockEdit } from '../_shared/stockEdit.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import {
@@ -33,6 +34,7 @@ import {
 } from '../_shared/chemicalShopInventory.ts'
 import { provisionNhisCatalogForOrganization } from '../_shared/nhisCatalogProvisioning.ts'
 import { fetchCappedRows, mapCccRequestToLog, mapExportAlertToHistory } from '../_shared/reportData.ts'
+import { countedPurchaseTotal } from '../../../src/utils/purchaseCounting.js'
 
 const USERS_PER_PAGE = 200
 const MAX_USER_PAGES = 10
@@ -3502,12 +3504,18 @@ const updateDrug = async (
     batch_number: isDefaultCatalogDrug ? existingDrug.batch_number : batchNumber,
     expiry_date: ['consumable', 'medical_equipment', 'non_medical', 'supplement', 'cosmetic'].includes(normalizeText(drugData.category))
     ? normalizeText(drugData.expiryDate) || null : assertRequiredText(drugData.expiryDate, 'Expiry date'),
-    quantity: parseNonNegativeNumber(drugData.quantity, 'Quantity'),
     price: parseNonNegativeNumber(drugData.price, 'Price'),
     supplier: normalizeText(drugData.supplier) || null,
     sale_on_return: Boolean(drugData.saleOnReturn),
     updated_at: new Date().toISOString(),
   }
+
+  const newQuantity = planStockEdit({
+    entered: parseNonNegativeNumber(drugData.quantity, 'Quantity'),
+    original: drugData.originalQuantity,
+    current: existingDrug.quantity,
+  })
+  if (newQuantity !== null) updatePayload.quantity = newQuantity
 
   if (Object.prototype.hasOwnProperty.call(drugData, 'costPrice')) {
     updatePayload.cost_price = parseNonNegativeNumber(drugData.costPrice ?? 0, 'Cost price')
@@ -3587,16 +3595,36 @@ const updateDrug = async (
   }
   // ✅ NHIS PHARMACY LEVEL PATCH END
 
-  const { data, error } = await adminClient
+  let update = adminClient
     .from('drugs')
     .update(updatePayload)
     .eq('id', drugId)
     .eq('organization_id', organizationId)
-    .select()
-    .single()
+  // a sale landing between the check above and this write must not be overwritten
+  if (newQuantity !== null) update = update.eq('quantity', existingDrug.quantity)
+  const { data, error } = await update.select().maybeSingle()
 
   if (error) {
     throw error
+  }
+  if (!data) {
+    throw new Error('Stock changed while this was being saved. Close this form, open it again and retry.')
+  }
+
+  if (newQuantity !== null) {
+    const previousQuantity = Number(existingDrug.quantity || 0)
+    const { error: historyError } = await adminClient.from('stock_movements').insert({
+      organization_id: organizationId,
+      drug_id: drugId,
+      movement_type: 'adjustment',
+      quantity: newQuantity - previousQuantity,
+      previous_quantity: previousQuantity,
+      new_quantity: newQuantity,
+      notes: 'Quantity changed by editing the medicine',
+      created_by: requesterProfile.id,
+    })
+    // the medicine is already saved, so a history failure is reported in the server log, not as a failed save
+    if (historyError) console.error('Stock history was not recorded for a medicine edit:', historyError.message)
   }
 
   return data
@@ -5989,20 +6017,21 @@ const getReportBundle = async (
       (!isDefaultMedicationBatchNumber(drug.batch_number) || Number(drug.quantity || 0) > 0)
   )
 
+  // SALES-002: a medicine is expired only after its expiry date. Calendar days are compared, in UTC (Ghana time).
   const now = new Date()
-  const thirtyDaysAhead = new Date(now)
-  thirtyDaysAhead.setDate(thirtyDaysAhead.getDate() + 30)
+  const today = now.toISOString().slice(0, 10)
+  const thirtyDaysAhead = new Date(now.getTime() + 30 * 86400000).toISOString().slice(0, 10)
+  const expiryDay = (drug: Record<string, unknown>) => normalizeText(drug.expiry_date).slice(0, 10)
 
   const lowStock = reportVisibleActiveDrugRows.filter(
     (drug) => Number(drug.quantity || 0) <= Number(drug.reorder_level || 0)
   )
   const expired = reportVisibleAllDrugRows.filter(
-    (drug) => drug.expiry_date && new Date(drug.expiry_date).getTime() < now.getTime()
+    (drug) => expiryDay(drug) !== '' && expiryDay(drug) < today
   )
-  const expiring = reportVisibleActiveDrugRows.filter((drug) => {
-    const expiryTime = new Date(drug.expiry_date).getTime()
-    return expiryTime >= now.getTime() && expiryTime <= thirtyDaysAhead.getTime()
-  })
+  const expiring = reportVisibleActiveDrugRows.filter(
+    (drug) => expiryDay(drug) >= today && expiryDay(drug) <= thirtyDaysAhead
+  )
 
   // Totals count completed sales only, as Accounting does; the list keeps every sale with its status.
   const completedSales = salesRows.filter((sale) => (normalizeText(sale.payment_status) || 'completed') === 'completed')
@@ -6243,10 +6272,7 @@ const getReportBundle = async (
       patientCount: patientRows.length,
       inventoryCount: reportVisibleActiveDrugRows.length,
       purchasesCount: purchases.length,
-      purchaseAmount: purchases.reduce(
-        (sum, purchase) => sum + Number.parseFloat(String((purchase as Record<string, unknown>).total_amount || 0)),
-        0
-      ),
+      purchaseAmount: countedPurchaseTotal(purchases as Record<string, unknown>[]),
       dailySales,
     },
   }

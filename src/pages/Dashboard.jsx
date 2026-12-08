@@ -24,7 +24,7 @@ import { getRecentClaims } from '../services/claimsService'
 import { useTenant } from '../context/TenantContext'
 import { useBranchScope } from '../hooks/useBranchScope'
 import { isSupabaseConfigured } from '../lib/supabase'
-import { CLAIMS_ROLES, INVENTORY_ROLES, NHIS_ROLES, hasRole } from '../utils/roles'
+import { CLAIMS_ROLES, INVENTORY_ROLES, NHIS_ROLES, PATIENT_ROLES, SALES_ROLES, hasRole } from '../utils/roles'
 import { STOCK_SEVERITY, getStockSeverity } from '../utils/reorderCentre'
 import './Dashboard.css'
 import '../styles/dashboardDesign.css'
@@ -288,7 +288,16 @@ const createEmptyStats = (anchorDate = new Date()) => ({
 
 const Dashboard = () => {
   const navigate = useNavigate()
-  const { role, displayName, branch, canManageInventory, canManageClaims, canManagePurchases } = useAuth()
+  const {
+    role,
+    displayName,
+    branch,
+    canManageInventory,
+    canManageClaims,
+    canManagePurchases,
+    canProcessSales,
+    canManagePatients,
+  } = useAuth()
   const {
     tierLimits,
     organization,
@@ -517,22 +526,31 @@ const Dashboard = () => {
   )
 
   const quickActions = useMemo(() => {
-    const actions = [
-      {
+    // A shortcut is offered only to someone who can open the screen (the same rules as the menu).
+    const canOpenSales = hasRole(role, SALES_ROLES) || canProcessSales
+    const canOpenPatients =
+      organization?.organization_type !== 'chemical_shop' && (hasRole(role, PATIENT_ROLES) || canManagePatients)
+    const actions = []
+
+    if (canOpenSales) {
+      actions.push({
         label: 'Dispense / Sell',
         description: 'Open POS for prescriptions, OTC sales, and walk-ins.',
         icon: ShoppingCart,
         path: '/sales',
         tone: 'primary',
-      },
-      {
+      })
+    }
+
+    if (canOpenPatients) {
+      actions.push({
         label: 'Register Patient',
         description: 'Create a patient profile for prescriptions and claims.',
         icon: Users,
         path: '/patients',
         tone: 'secondary',
-      },
-    ]
+      })
+    }
 
     if (canViewOperationalMetrics) {
       actions.push({
@@ -596,6 +614,9 @@ const Dashboard = () => {
     canViewOperationalMetrics,
     role,
     tierLimits.hasReports,
+    canProcessSales,
+    canManagePatients,
+    organization?.organization_type,
   ])
 
   const focusItems = useMemo(() => {

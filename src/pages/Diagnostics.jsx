@@ -77,8 +77,8 @@ export default function Diagnostics() {
     <div className="diagnostics-page dashboard-surface">
       <PageHeader
         eyebrow="Super Admin"
-        title="Production Diagnostics"
-        description="Live browser-side metrics for API latency, polling, failures, retries, and cache behavior."
+        title="This Browser's Diagnostics"
+        description="API speed, failures, retries and cache behaviour measured in this browser only. It does not show what other computers or pharmacies are experiencing."
         actions={(
           <button
             type="button"

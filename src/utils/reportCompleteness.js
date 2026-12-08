@@ -110,7 +110,7 @@ const REPORT_SOURCES = {
   'low-stock': ['drugs'],
   'expired-expiring': ['drugs'],
   purchases: ['purchases'],
-  'supplier-balances': ['suppliers'],
+  'supplier-balances': ['suppliers', 'purchases'],
   patients: ['patients'],
   'nhis-summary': NHIS_ONLY,
   'submitted-claims': NHIS_ONLY,

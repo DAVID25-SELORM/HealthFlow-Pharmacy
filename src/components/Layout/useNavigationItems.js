@@ -175,7 +175,8 @@ export const useNavigationItems = () => {
     { path: '/diagnostics', icon: Gauge, label: 'Diagnostics', group: 'admin', roles: ['super_admin'] },
     { path: '/offline-installer-releases', icon: Download, label: 'Installer Releases', group: 'admin', roles: ['super_admin'] },
     { path: '/offline-sync', icon: RefreshCcw, label: 'Offline Sync', group: 'admin', roles: OFFLINE_SYNC_ROLES },
-    { path: '/support', icon: LifeBuoy, label: 'Support', group: 'admin', roles: ['admin', 'super_admin', 'pharmacist', 'cashier', 'assistant'] },
+    // The Support page is open to every signed-in user, so everyone gets the link.
+    { path: '/support', icon: LifeBuoy, label: 'Support', group: 'admin', roles: [], allow: true },
     { path: '/tenant-admin', icon: ShieldCheck, label: 'Tenant Admin', group: 'admin', roles: ['super_admin'] },
     { path: '/activity-log', icon: List, label: 'Activity Log', group: 'admin', roles: ACTIVITY_LOG_ROLES, allow: canViewActivityLog },
     // Offline version only. Everyone sees it (in an open group) so a waiting update is not hidden from anyone.

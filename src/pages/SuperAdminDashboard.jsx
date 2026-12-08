@@ -144,7 +144,9 @@ const buildSetupAlerts = (organizations, userCounts, branchCounts) =>
 
       return alerts
     })
-    .slice(0, 8)
+
+// Only the list is shortened; the counts above it include every gap.
+const SETUP_ALERTS_SHOWN = 8
 
 const buildRecentActivity = (organizations, userCounts, branchCounts) =>
   [...organizations]
@@ -397,7 +399,7 @@ const SuperAdminDashboard = () => {
             </div>
           ) : (
             <div className="platform-list">
-              {setupAlerts.map((alert) => (
+              {setupAlerts.slice(0, SETUP_ALERTS_SHOWN).map((alert) => (
                 <article key={alert.id} className="platform-list-item platform-list-item-alert">
                   <div>
                     <strong>{alert.organizationName}</strong>
@@ -406,6 +408,11 @@ const SuperAdminDashboard = () => {
                   <AlertTriangle size={18} />
                 </article>
               ))}
+              {setupAlerts.length > SETUP_ALERTS_SHOWN && (
+                <p>
+                  Showing {SETUP_ALERTS_SHOWN} of {setupAlerts.length} setup gaps. Open Tenant Admin to work through the rest.
+                </p>
+              )}
             </div>
           )}
         </section>

@@ -116,7 +116,7 @@ function App() {
             <Route
               path="stock-transfers"
               element={
-                <RoleRoute allowedRoles={INVENTORY_ROLES} allow={canManageInventory}>
+                <RoleRoute allowedRoles={INVENTORY_ROLES} allow={canManageInventory} featureAllowed={!isChemicalShop}>
                   <StockTransfers />
                 </RoleRoute>
               }

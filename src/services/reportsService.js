@@ -2,6 +2,7 @@ import { isSupabaseConfigured } from '../lib/supabase'
 import { getBranchReportBundle, shouldUseBranchServer } from './branchServerApi'
 import { invokeTierAccess } from './tierAccessService'
 import { isCompletedSale } from '../utils/saleStatus'
+import { countedPurchaseTotal } from '../utils/purchaseCounting'
 
 const ALL_REPORT_ROLES = [
   'super_admin',
@@ -99,7 +100,7 @@ export const REPORT_CATALOG = [
     tab: 'analytics',
     category: 'inventory',
     title: 'Drug Movement Report',
-    description: 'Opening estimate, purchases, dispensed quantities, expired stock, and current balance by drug.',
+    description: 'Per medicine: stock received, dispensed, expired and on hand. The opening figure is an estimate that leaves out transfers, returns and stock adjustments.',
   },
   {
     id: 'drug-utilization-trends',
@@ -134,14 +135,14 @@ export const REPORT_CATALOG = [
     tab: 'purchases',
     category: 'purchases',
     title: 'Purchases Report',
-    description: 'Purchase orders, supplier invoices, receiving status, and totals.',
+    description: 'Purchase orders, supplier invoices and receiving status. Drafts and cancelled orders are not counted in totals.',
   },
   {
     id: 'supplier-balances',
     tab: 'purchases',
     category: 'purchases',
-    title: 'Supplier Balances Report',
-    description: 'Supplier payables and outstanding purchase balances where supplier data is cached.',
+    title: 'Supplier Purchases Report',
+    description: 'What was ordered from each supplier in the period. Payments to suppliers are not recorded, so no balance is shown.',
   },
   {
     id: 'patients',
@@ -382,7 +383,7 @@ export const normalizeReportBundle = (bundle = {}) => {
       patientCount: patients.length,
       inventoryCount: drugs.length,
       purchasesCount: purchases.length,
-      purchaseAmount: purchases.reduce((sum, purchase) => sum + Number(purchase.total_amount ?? purchase.totalAmount ?? 0), 0),
+      purchaseAmount: countedPurchaseTotal(purchases),
       claimsCount: claims.length,
       nhisClaimsCount: nhisClaims.length,
       pendingNhisClaims: nhisClaims.filter((claim) => ['draft', 'ready', 'pending', 'failed'].includes(String(claim.status || claim.claim_status || '').toLowerCase())).length,

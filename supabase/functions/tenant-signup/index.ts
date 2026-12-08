@@ -3,6 +3,7 @@ import { corsHeaders } from '../_shared/cors.ts'
 import { buildDefaultMedicationRowsForOrganization } from '../_shared/defaultMedicationCatalog.ts'
 import { readAllRows } from '../_shared/defaultCatalogSync.ts'
 import { provisionNhisCatalogForOrganization } from '../_shared/nhisCatalogProvisioning.ts'
+import { fetchCappedRows } from '../_shared/reportData.ts'
 
 const USERS_PER_PAGE = 200
 const MAX_USER_PAGES = 10
@@ -19,6 +20,8 @@ const VALID_NHIS_TOP_UP_POLICIES = ['not_allowed', 'allowed', 'required_when_nhi
 const VALID_PHARMACY_LEVELS = ['P1', 'P2', 'LCS', 'HP'] as const
 // ✅ NHIS PHARMACY LEVEL PATCH END
 const ORGANIZATION_SELECT_FIELDS = '*'
+const COUNTED_ROW_LIMIT = 100000
+
 const TENANT_USER_SELECT_FIELDS =
   'id, email, full_name, role, assigned_roles, is_active, organization_id, created_at'
 
@@ -644,11 +647,15 @@ const getTenantAdminDashboard = async (adminClient: ReturnType<typeof createAdmi
   let branchCounts: Record<string, number> = {}
 
   if (organizationIds.length > 0) {
+    // One request returns at most about 1,000 rows, so the rows being counted are read in pages.
+    const everyRow = (table: string) =>
+      fetchCappedRows(() => adminClient
+        .from(table)
+        .select('organization_id')
+        .in('organization_id', organizationIds)
+        .order('id', { ascending: true }), COUNTED_ROW_LIMIT)
     const [{ data: userRows, error: usersError }, { data: branchRows, error: branchesError }] =
-      await Promise.all([
-        adminClient.from('users').select('organization_id').in('organization_id', organizationIds),
-        adminClient.from('branches').select('organization_id').in('organization_id', organizationIds),
-      ])
+      await Promise.all([everyRow('users'), everyRow('branches')])
 
     if (usersError) {
       throw usersError

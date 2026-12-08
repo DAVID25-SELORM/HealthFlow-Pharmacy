@@ -68,6 +68,20 @@ describe('phone bottom tabs', () => {
   })
 })
 
+describe('Support menu entry', () => {
+  it('is offered to every role, as the page itself is', () => {
+    auth.value = { role: 'inventory_officer', assignedRoles: ['inventory_officer'], displayName: 'Stock Keeper' }
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <Sidebar />
+      </MemoryRouter>
+    )
+    // the Admin group starts closed
+    fireEvent.click(screen.getByRole('button', { name: /admin/i }))
+    expect(screen.getByRole('link', { name: /support/i })).toBeInTheDocument()
+  })
+})
+
 describe('BottomNav', () => {
   beforeEach(() => {
     auth.value = fullAccess
