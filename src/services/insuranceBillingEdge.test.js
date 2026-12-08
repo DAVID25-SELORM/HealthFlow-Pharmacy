@@ -64,6 +64,41 @@ describe('insurance billing server actions', () => {
     await expect(handleInsuranceAction('get_insurance_patient_visits', ctx)).rejects.toThrow(/not valid/)
   })
 
+  // A claims table behind a service that returns at most 1,000 rows per request.
+  const workspaceContext = (waiting, { failFrom = Infinity } = {}) => {
+    const { ctx } = makeContext()
+    const calls = []
+    ctx.client.from = (table) => {
+      const query = {}
+      for (const method of ['select', 'eq', 'not', 'gte', 'lte', 'ilike', 'order']) {
+        query[method] = (...args) => { calls.push([table, method, ...args]); return query }
+      }
+      query.range = async (from, to) => {
+        calls.push([table, 'range', from, to])
+        if (from >= failFrom) return { data: null, error: { message: 'second page failed' } }
+        return { data: waiting.slice(from, Math.min(to + 1, from + 1000)), error: null }
+      }
+      query.limit = async () => ({ data: [], error: null })
+      return query
+    }
+    return { ctx, calls }
+  }
+  const visits = (count) => Array.from({ length: count }, (_, index) => ({ id: `visit-${index}` }))
+
+  it('lists every visit waiting to be billed, past the 1,000-row page', async () => {
+    const { ctx, calls } = workspaceContext(visits(2300))
+    const result = await handleInsuranceAction('get_insurance_billing_workspace', ctx)
+    expect(result.toBill).toHaveLength(2300)
+    expect(calls.filter(([, method]) => method === 'range').map(([, , from]) => from)).toEqual([0, 1000, 2000])
+    expect(calls.filter(([table, method, column]) => table === 'claims' && method === 'eq' && column === 'organization_id')).toHaveLength(3)
+    expect(calls).toContainEqual(['claims', 'order', 'id', { ascending: true }])
+  })
+
+  it('fails the billing list rather than showing part of it', async () => {
+    const { ctx } = workspaceContext(visits(1500), { failFrom: 1000 })
+    await expect(handleInsuranceAction('get_insurance_billing_workspace', ctx)).rejects.toThrow('second page failed')
+  })
+
   it('saves and validates the visits allowed per month', async () => {
     const saved = []
     const query = {
