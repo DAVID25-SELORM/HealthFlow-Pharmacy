@@ -194,7 +194,13 @@ export const getLocalReportBundle = (filters = {}) => {
   const now = new Date()
   const thirtyDaysAhead = new Date(now)
   thirtyDaysAhead.setDate(thirtyDaysAhead.getDate() + 30)
-  const lowStock = drugs.filter((drug) => Number(drug.quantity || 0) <= Number(drug.reorder_level || 0))
+  // the same rule as the website: a level above zero, ignoring unstocked catalogue rows and inactive medicines
+  const lowStock = drugs.filter((drug) => {
+    const quantity = Number(drug.quantity || 0)
+    const level = Number(drug.reorder_level ?? 10)
+    const unstockedCatalogue = String(drug.batch_number || '').toUpperCase().startsWith('PDF-IMP-') && quantity <= 0
+    return String(drug.status || 'active').toLowerCase() !== 'inactive' && !unstockedCatalogue && level > 0 && quantity <= level
+  })
   const expired = drugs.filter((drug) => drug.expiry_date && new Date(drug.expiry_date).getTime() < now.getTime())
   const expiring = drugs.filter((drug) => {
     if (!drug.expiry_date) return false

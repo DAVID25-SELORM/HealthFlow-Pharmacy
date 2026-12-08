@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { getTenantAdminDashboard } from '../services/tenantAdminService'
+import { getOverdueInvoiceCounts } from '../services/overdueInvoicesService'
 import { APP_TIME_ZONE } from '../utils/date'
 import './SuperAdminDashboard.css'
 import '../styles/dashboardDesign.css'
@@ -90,6 +91,22 @@ const formatLifecycleLabel = (organization, daysUntil) => {
   return `${lifecycleLabel} ends in ${daysUntil} day${daysUntil === 1 ? '' : 's'}`
 }
 
+// Overdue facilities are listed apart from those coming up, whether the date has passed or
+// they have unpaid invoices past their due date.
+const buildOverdueList = (organizations, overdueInvoices) =>
+  organizations
+    .filter((organization) => organization.status !== 'cancelled')
+    .map((organization) => {
+      const lifecycleDate = getLifecycleDate(organization)
+      const daysUntil = getDaysUntil(lifecycleDate)
+      const unpaid = overdueInvoices[organization.id] || 0
+      const reasons = []
+      if (daysUntil !== null && daysUntil < 0) reasons.push(formatLifecycleLabel(organization, daysUntil))
+      if (unpaid > 0) reasons.push(`${unpaid} unpaid invoice${unpaid === 1 ? '' : 's'} past due`)
+      return { id: organization.id, name: organization.name, status: organization.status, detail: reasons.join('. ') }
+    })
+    .filter((organization) => organization.detail)
+
 const buildRenewalWatchlist = (organizations) =>
   organizations
     .map((organization) => {
@@ -109,6 +126,8 @@ const buildRenewalWatchlist = (organizations) =>
       (organization) =>
         organization.lifecycleDate &&
         organization.daysUntil !== null &&
+        organization.status !== 'cancelled' &&
+        organization.daysUntil >= 0 &&
         organization.daysUntil <= PLATFORM_ALERT_WINDOW_DAYS
     )
     .sort((left, right) => left.lifecycleDate.getTime() - right.lifecycleDate.getTime())
@@ -174,6 +193,17 @@ const SuperAdminDashboard = () => {
     branchCounts: {},
   })
   const [loading, setLoading] = useState(true)
+  const [overdueInvoices, setOverdueInvoices] = useState({})
+  const [invoiceError, setInvoiceError] = useState(false)
+
+  useEffect(() => {
+    getOverdueInvoiceCounts()
+      .then(setOverdueInvoices)
+      .catch((loadError) => {
+        console.error('Unable to load invoices for the platform dashboard:', loadError)
+        setInvoiceError(true)
+      })
+  }, [])
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -198,6 +228,7 @@ const SuperAdminDashboard = () => {
   const totalUsers = countTotal(userCounts)
   const totalBranches = countTotal(branchCounts)
   const renewalWatchlist = buildRenewalWatchlist(organizations)
+  const overdueList = buildOverdueList(organizations, overdueInvoices)
   const setupAlerts = buildSetupAlerts(organizations, userCounts, branchCounts)
   const recentActivity = buildRecentActivity(organizations, userCounts, branchCounts)
   const statusCounts = organizations.reduce(
@@ -237,8 +268,8 @@ const SuperAdminDashboard = () => {
     },
     {
       title: 'Attention Needed',
-      value: renewalWatchlist.length + setupAlerts.length,
-      subtitle: `${renewalWatchlist.length} renewal watch item${renewalWatchlist.length === 1 ? '' : 's'}`,
+      value: overdueList.length + renewalWatchlist.length + setupAlerts.length,
+      subtitle: `${overdueList.length} overdue, ${renewalWatchlist.length} due soon`,
       icon: AlertTriangle,
       tone: 'warning',
     },
@@ -298,6 +329,10 @@ const SuperAdminDashboard = () => {
               <strong>{renewalWatchlist.length}</strong>
             </div>
             <div className="platform-panel-metric">
+              <span>Overdue</span>
+              <strong>{overdueList.length}</strong>
+            </div>
+            <div className="platform-panel-metric">
               <span>Setup gaps</span>
               <strong>{setupAlerts.length}</strong>
             </div>
@@ -349,6 +384,29 @@ const SuperAdminDashboard = () => {
           ))}
         </div>
       </section>
+
+      {(overdueList.length > 0 || invoiceError) && (
+        <section className="platform-section platform-card-list">
+          <div className="platform-section-header">
+            <div>
+              <h2>Overdue</h2>
+              <p>Trial or subscription date passed, or invoices unpaid past their due date.</p>
+            </div>
+          </div>
+          {invoiceError && <p role="alert">Invoices could not be checked, so unpaid invoices are not included.</p>}
+          <div className="platform-list">
+            {overdueList.map((organization) => (
+              <article key={organization.id} className="platform-list-item platform-list-item-alert">
+                <div>
+                  <strong>{organization.name}</strong>
+                  <p>{organization.detail}</p>
+                </div>
+                <span className={`status-pill status-${organization.status}`}>{STATUS_LABELS[organization.status]}</span>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="platform-grid">
         <section className="platform-section platform-card-list">

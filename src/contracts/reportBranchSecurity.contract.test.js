@@ -14,6 +14,13 @@ describe('report branch and organisation security contract', () => {
     )
   })
 
+  it('lets only administrators widen report scope beyond their own branch', () => {
+    const rule = source.slice(source.indexOf('const resolveReportBranchId'), source.indexOf('const requireClaimCreateAccess'))
+    expect(rule).toContain("requesterHasAnyRole(requesterProfile, ['admin', 'super_admin'])")
+    expect(rule).toContain(': resolveScopedBranchId(requesterProfile, payload)')
+    expect(source.match(/const scopedBranchId = resolveReportBranchId\(/g)).toHaveLength(3)
+  })
+
   it('applies organisation and resolved branch scope to report parents', () => {
     expect(source).toContain(".eq('organization_id', organizationId)")
     expect(source.match(/if \(scopedBranchId\).*\.eq\('branch_id', scopedBranchId\)/g)?.length).toBeGreaterThanOrEqual(5)

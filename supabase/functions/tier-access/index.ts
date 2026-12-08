@@ -35,6 +35,8 @@ import {
 import { provisionNhisCatalogForOrganization } from '../_shared/nhisCatalogProvisioning.ts'
 import { fetchCappedRows, mapCccRequestToLog, mapExportAlertToHistory } from '../_shared/reportData.ts'
 import { countedPurchaseTotal } from '../../../src/utils/purchaseCounting.js'
+import { isLowStock } from '../../../src/utils/lowStock.js'
+import { branchSalesFilter } from '../../../src/utils/branchSales.js'
 
 const USERS_PER_PAGE = 200
 const MAX_USER_PAGES = 10
@@ -1052,6 +1054,14 @@ const resolveScopedBranchId = (
   requesterProfile: RequesterProfile,
   payload: Record<string, unknown> = {}
 ) => requesterProfile.branch_id || normalizeText(payload.branchId || payload.branch_id)
+
+// Reports: administrators see every branch unless they pick one. Everyone else keeps the rule above.
+const resolveReportBranchId = (
+  requesterProfile: RequesterProfile,
+  payload: Record<string, unknown> = {}
+) => requesterHasAnyRole(requesterProfile, ['admin', 'super_admin'])
+  ? normalizeText(payload.branchId || payload.branch_id)
+  : resolveScopedBranchId(requesterProfile, payload)
 
 const requireClaimCreateAccess = (requesterProfile: RequesterProfile, message: string) => {
   if (
@@ -5790,7 +5800,7 @@ const getReportNhisPage = async (
 
   const startDate = normalizeText(payload.startDate)
   const endDate = normalizeText(payload.endDate)
-  const scopedBranchId = resolveScopedBranchId(requesterProfile, payload)
+  const scopedBranchId = resolveReportBranchId(requesterProfile, payload)
   const offset = Math.max(0, Math.floor(Number(payload.offset) || 0))
   const limit = clampPositiveInteger(
     payload.limit,
@@ -5842,7 +5852,12 @@ const getReportBundle = async (
 
   const startDate = normalizeText(payload.startDate)
   const endDate = normalizeText(payload.endDate)
-  const scopedBranchId = resolveScopedBranchId(requesterProfile, payload)
+  const scopedBranchId = resolveReportBranchId(requesterProfile, payload)
+  // old sales with no branch count under their seller's branch, as in Accounting
+  const { data: branchStaff } = scopedBranchId
+    ? await adminClient.from('users').select('id').eq('organization_id', organizationId).eq('branch_id', scopedBranchId)
+    : { data: [] }
+  const branchSellers = branchSalesFilter(scopedBranchId, (branchStaff || []).map((user) => user.id))
   const drugSearchTerm = toIlikeSearchTerm(payload.drug)
   const reportLimit = clampPositiveInteger(payload.limit, REPORT_BUNDLE_MAX_ROWS, REPORT_BUNDLE_MAX_ROWS)
   const nhisClaimLimit = clampPositiveInteger(
@@ -5862,7 +5877,7 @@ const getReportBundle = async (
 
     if (startDate) query = query.gte('sale_date', `${startDate}T00:00:00`)
     if (endDate) query = query.lte('sale_date', `${endDate}T23:59:59`)
-    if (scopedBranchId) query = query.eq('branch_id', scopedBranchId)
+    if (scopedBranchId) query = branchSellers ? query.or(branchSellers) : query.eq('branch_id', scopedBranchId)
     if (saleIds) query = query.in('id', saleIds)
     return query
   }
@@ -6023,9 +6038,7 @@ const getReportBundle = async (
   const thirtyDaysAhead = new Date(now.getTime() + 30 * 86400000).toISOString().slice(0, 10)
   const expiryDay = (drug: Record<string, unknown>) => normalizeText(drug.expiry_date).slice(0, 10)
 
-  const lowStock = reportVisibleActiveDrugRows.filter(
-    (drug) => Number(drug.quantity || 0) <= Number(drug.reorder_level || 0)
-  )
+  const lowStock = reportVisibleActiveDrugRows.filter((drug) => isLowStock(drug))
   const expired = reportVisibleAllDrugRows.filter(
     (drug) => expiryDay(drug) !== '' && expiryDay(drug) < today
   )
@@ -6288,7 +6301,7 @@ const getReportDrugMatches = async (
 
   const startDate = normalizeText(payload.startDate)
   const endDate = normalizeText(payload.endDate)
-  const scopedBranchId = resolveScopedBranchId(requesterProfile, payload)
+  const scopedBranchId = resolveReportBranchId(requesterProfile, payload)
   const drugSearchTerm = toIlikeSearchTerm(payload.drug)
   const patientTerm = toIlikeSearchTerm(payload.patient)
   const prescriberTerm = toIlikeSearchTerm(payload.prescriber)

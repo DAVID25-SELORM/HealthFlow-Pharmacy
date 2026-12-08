@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { isLowStock } from '../utils/lowStock'
 import { createCoalescedCloudRead } from '../utils/coalesceCloudRead'
 import { assertNonNegativeNumber, assertRequiredText, normalizeText, sanitizeSearchTerm } from '../utils/validation'
 import { invokeTierAccess } from './tierAccessService'
@@ -536,9 +537,6 @@ export const searchDrugs = async (searchTerm, options = {}) => {
 // Get low stock drugs
 // `branchId` limits the alerts to one branch (BRANCH-001). The database views behind the organisation-wide
 // alerts carry no branch, so a branch is read through the branch-aware inventory call and filtered here.
-const isLowStockDrug = (drug) =>
-  Number.parseFloat(drug?.quantity ?? 0) <= Number.parseFloat(drug?.reorder_level ?? drug?.reorderLevel ?? 10)
-
 const isExpiringSoonDrug = (drug, today = new Date()) => {
   if (!drug?.expiry_date) return false
   const soon = new Date(today)
@@ -554,15 +552,12 @@ export const getLowStockDrugs = async ({ force = false, branchId = '' } = {}) =>
     label: 'low stock alerts',
     local: async () => {
       const rows = await getBranchInventory({ limit: 20000 })
-      return rows.filter((drug) =>
-        shouldAlertForDrug(drug) &&
-        Number.parseFloat(drug?.quantity ?? 0) <= Number.parseFloat(drug?.reorder_level ?? drug?.reorderLevel ?? 10)
-      )
+      return rows.filter(isLowStock)
     },
     cloud: async () => {
       if (scopedBranchId) {
         const rows = await getAllDrugsViaTierAccess(false, scopedBranchId)
-        return rows.filter((drug) => shouldAlertForDrug(drug) && isLowStockDrug(drug))
+        return rows.filter(isLowStock)
       }
 
       const { data, error } = await supabase
@@ -570,7 +565,7 @@ export const getLowStockDrugs = async ({ force = false, branchId = '' } = {}) =>
         .select('*')
 
       if (error) throw error
-      return (data || []).filter(shouldAlertForDrug)
+      return (data || []).filter(isLowStock)
     },
     fallback: [],
   }), { force })
@@ -642,8 +637,7 @@ export const calculateDrugStatus = (drug) => {
   }
   
   // Check if low stock
-  const reorderLevel = drug.reorder_level || 10
-  if (drug.quantity <= reorderLevel) {
+  if (isLowStock(drug)) {
     return 'low'
   }
   

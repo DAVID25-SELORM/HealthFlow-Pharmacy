@@ -28,6 +28,7 @@ import {
 import { formatAppDateTime } from '../utils/date'
 import { isExpiredMedicine } from '../utils/medicineExpiry'
 import { countedPurchaseTotal, isCountedPurchase, receivedPurchaseQuantity } from '../utils/purchaseCounting'
+import { getBranches } from '../services/branchService'
 import { isCompletedSale } from '../utils/saleStatus'
 import {
   PLATFORM_GENERATED_BY,
@@ -423,7 +424,7 @@ const filterDispensingLines = (lines, filters = {}) =>
     matchesFilterText(line.prescriber, filters.prescriber) &&
     (matchesFilterText(line.servedByName, filters.servedBy || filters.staff) ||
       matchesFilterText(line.servedByUserId, filters.servedBy || filters.staff)) &&
-    matchesFilterText(line.branch, filters.facilityBranch || filters.branch)
+    matchesFilterText(line.branch, filters.facilityBranch)
   ))
 
 const summarizeDrugUtilization = (lines) =>
@@ -1120,6 +1121,16 @@ const getReportSummaryRows = (reportId, bundle, visibleRows = []) => {
 
 const Reports = () => {
   const { role, displayName, branch } = useAuth()
+  // Administrators see every branch and can narrow to one; the server decides what others see.
+  const isAdministrator = role === 'admin' || role === 'super_admin'
+  const [branches, setBranches] = useState([])
+  const choosesBranch = isAdministrator && branches.length > 1
+  useEffect(() => {
+    if (!isAdministrator) return
+    getBranches()
+      .then((rows) => setBranches((rows || []).filter((entry) => entry.is_active !== false)))
+      .catch((branchError) => console.warn('Branches could not be listed for reports:', branchError))
+  }, [isAdministrator])
   const { organization, canUseClaims, tierLimits } = useTenant()
   const [filters, setFilters] = useState(FILTER_DEFAULTS)
   const [activeTab, setActiveTab] = useState('overview')
@@ -1492,7 +1503,7 @@ const Reports = () => {
         phone: brandingSource.phone,
       },
       generatedBy: displayName,
-      branchName: branch?.name,
+      branchName: choosesBranch ? (branches.find((entry) => entry.id === filters.branch)?.name || 'All branches') : branch?.name,
     }),
     ...getReportWarnings(reportId, partials).map((warning) => [`WARNING, INCOMPLETE: ${warning}`]),
     ...getReportSummaryRows(reportId, normalizedBundle, rows),
@@ -1576,6 +1587,15 @@ const Reports = () => {
               <input type="date" value={filters.endDate} onChange={(event) => updateFilter('endDate', event.target.value)} />
             </div>
           </label>
+          {choosesBranch && (
+            <label>
+              <span>Report branch</span>
+              <select value={filters.branch} onChange={(event) => updateFilter('branch', event.target.value)}>
+                <option value="">All branches</option>
+                {branches.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+              </select>
+            </label>
+          )}
           <label>
             <span>Facility branch</span>
             <input value={filters.facilityBranch} onChange={(event) => updateFilter('facilityBranch', event.target.value)} placeholder="Branch name or code" />

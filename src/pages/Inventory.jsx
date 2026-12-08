@@ -46,6 +46,7 @@ import { MEDICINE_ACCESS_LEVELS, PHARMACY_LEVELS } from '../utils/nhisPharmacyLe
 // ✅ NHIS PHARMACY LEVEL PATCH END
 import { getOpenOrderQuantitiesByDrug } from '../services/purchasesApi'
 import { buildReorderLineItem, getSuggestedReorderQuantity } from '../utils/reorderCentre'
+import { isLowStock } from '../utils/lowStock'
 import './Inventory.css'
 
 const emptyDrugForm = {
@@ -115,6 +116,11 @@ const getDrugSourceLabel = (drug) => {
   if (isDefaultCatalogDrug(drug)) return 'Regular catalogue'
   return ''
 }
+
+// Catalogue rows are created with a made-up expiry date. Until stock is received the date means nothing,
+// so it is shown as not set and the real one is asked for when a quantity is entered.
+const isUnstockedCatalogueRow = (drug) =>
+  /^(PDF-IMP-|NHIS-)/i.test(String(drug?.batch_number || drug?.batch || '')) && Number(drug?.quantity || 0) <= 0
 
 const mapDrugToForm = (drug) => {
   const nhisPrice = getNhisCatalogPrice(drug)
@@ -544,7 +550,8 @@ const Inventory = () => {
         (activeFilter === 'stocked' && quantity > 0) ||
         (activeFilter === 'regular_catalog' && isDefaultCatalogDrug(drug)) ||
         (activeFilter === 'nhis_catalog' && isNhisCatalogDrug(drug)) ||
-        calculateDrugStatus(drug) === activeFilter
+        // a medicine can be low and also close to expiry, so "Low Stock" does not go by the status badge
+        (activeFilter === 'low' ? isLowStock(drug) : calculateDrugStatus(drug) === activeFilter)
 
       return matchesSearch && matchesFilter
     })
@@ -563,7 +570,7 @@ const Inventory = () => {
   // Same definition of "low" as the Low Stock filter and status badge above,
   // computed from the full list so it doesn't depend on which filter/page is open.
   const lowStockDrugs = useMemo(
-    () => drugs.filter((drug) => calculateDrugStatus(drug) === 'low'),
+    () => drugs.filter(isLowStock),
     [drugs]
   )
 
@@ -640,7 +647,12 @@ const Inventory = () => {
       return
     }
     setEditingDrugId(drug.id)
-    setFormData({ ...mapDrugToForm(drug), originalQuantity: drug.quantity ?? 0 })
+    const form = { ...mapDrugToForm(drug), originalQuantity: drug.quantity ?? 0 }
+    if (isUnstockedCatalogueRow(drug)) {
+      form.placeholderExpiry = form.expiryDate
+      form.expiryDate = ''
+    }
+    setFormData(form)
     setPriceEditedManually(false)
     setShowDrugModal(true)
   }
@@ -695,7 +707,11 @@ const Inventory = () => {
 
       if (editingDrugId) {
         const editingDrug = drugs.find((drug) => drug.id === editingDrugId)
-        const updatedDrug = await updateInventoryDrug(editingDrugId, formData, {
+        // saving other details of an unstocked catalogue row leaves its stored date as it was
+        const changes = formData.placeholderExpiry && !formData.expiryDate
+          ? { ...formData, expiryDate: formData.placeholderExpiry }
+          : formData
+        const updatedDrug = await updateInventoryDrug(editingDrugId, changes, {
           organizationId,
           branchId: selectedBranchId || branch?.id || profile?.branch_id || null,
           createdBy: user?.id || null,
@@ -1274,7 +1290,7 @@ const Inventory = () => {
                     </td>
                     <td data-label="Batch">{batchNumber}</td>
                     <td data-label="Supplier">{drug.supplier || '-'}</td>
-                    <td data-label="Expiry">{expiryDate ? formatAppDate(expiryDate) : 'N/A'}</td>
+                    <td data-label="Expiry">{isUnstockedCatalogueRow(drug) ? 'Not set' : expiryDate ? formatAppDate(expiryDate) : 'N/A'}</td>
                     <td data-label="Stock">{quantity}</td>
                     <td data-label="Selling price">GHS {price.toFixed(2)}</td>
                     {showNhisPricing && <td data-label="NHIS price">{hasNhisCatalogPrice(drug) ? `GHS ${nhisPrice.toFixed(2)}` : '-'}</td>}
@@ -1438,7 +1454,8 @@ const Inventory = () => {
                   <label>Expiry Date *</label>
                   <input
                     type="date"
-                    required
+                    aria-label="Expiry date"
+                    required={!formData.placeholderExpiry || Number(formData.quantity || 0) > 0}
                     value={formData.expiryDate}
                     onChange={(event) => setFormData({ ...formData, expiryDate: event.target.value })}
                   />

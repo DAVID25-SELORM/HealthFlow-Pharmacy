@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   getReportNhisPage: vi.fn(),
   getPharmacyBrandingSettings: vi.fn(),
   useAuth: vi.fn(),
+  getBranches: vi.fn(),
   useTenant: vi.fn(),
 }))
 
@@ -200,9 +201,12 @@ const reportBundle = {
   staffActivity: [],
 }
 
+vi.mock('../services/branchService', () => ({ getBranches: mocks.getBranches }))
+
 describe('Reports', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.getBranches.mockResolvedValue([])
     mocks.useAuth.mockReturnValue({
       role: 'admin',
       displayName: 'Admin User',
@@ -254,6 +258,16 @@ describe('Reports', () => {
       generate()
       await waitFor(() => expect(summaryCard(container, 'Sales')).toHaveTextContent('transactions'))
       expect(summaryCard(container, 'Sales')).not.toHaveTextContent('—')
+    }, 15000)
+
+    it('lets an administrator report on all branches or one', async () => {
+      mocks.getBranches.mockResolvedValue([{ id: 'branch-1', name: 'Main Branch' }, { id: 'branch-2', name: 'East Branch' }])
+      render(<Reports />)
+      const picker = (await screen.findByRole('option', { name: 'East Branch' })).closest('select')
+      expect(picker.value).toBe('')
+      fireEvent.change(picker, { target: { value: 'branch-2' } })
+      generate()
+      await waitFor(() => expect(mocks.getReportBundle).toHaveBeenCalledWith(expect.objectContaining({ branchId: 'branch-2' })))
     }, 15000)
 
     it('does not offer filters that change nothing', () => {

@@ -30,6 +30,8 @@ vi.mock('../context/AuthContext', () => ({
   useAuth: mocks.useAuth,
 }))
 
+vi.mock('../hooks/useBranchScope', () => ({ useBranchScope: () => '' }))
+
 vi.mock('../context/NotificationContext', () => ({
   useNotification: () => ({ notify: mocks.notify }),
 }))

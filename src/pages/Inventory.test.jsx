@@ -160,6 +160,15 @@ describe('Inventory', () => {
     expect(sellingPriceInput).toHaveValue(13.75)
   })
 
+  it('shows no expiry date for a catalogue medicine that has never been stocked', async () => {
+    mocks.getAllDrugs.mockResolvedValue([
+      { id: 'cat-1', name: 'Unstocked Syrup', batch_number: 'PDF-IMP-00001', expiry_date: '2028-12-31', quantity: 0, price: 1, status: 'active' },
+    ])
+    render(<Inventory />)
+    const row = (await screen.findByText('Unstocked Syrup')).closest('tr')
+    expect(row.querySelector('[data-label="Expiry"]')).toHaveTextContent('Not set')
+  })
+
   it('only shows NHIS prices for medicines matched to the NHIS catalog', async () => {
     mocks.useTenant.mockReturnValue({
       canUseNhisTopups: true,
