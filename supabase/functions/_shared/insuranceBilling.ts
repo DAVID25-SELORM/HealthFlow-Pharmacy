@@ -2,6 +2,8 @@
 // insurer response -> payment). Every write that changes more than one row goes through a service-only SQL function
 // (see 20261205090000_private_insurance_billing.sql) so it happens completely or not at all.
 
+import { fetchEveryClaim } from './everyClaim.ts'
+
 export const INSURANCE_ACTIONS = [
   'get_insurance_providers',
   'get_insurance_patient_visits',
@@ -231,18 +233,24 @@ const getWorkspace = async (ctx: InsuranceContext) => {
   const endDate = optionalDate(filters.endDate, 'End date')
   const insurer = text(filters.insuranceProvider)
 
-  let toBill = ctx.client.from('claims').select(TO_BILL_CLAIM_SELECT)
-    .eq('organization_id', ctx.organizationId)
-    .eq('billing_stage', 'to_bill')
-    .not('insurance_provider', 'ilike', 'nhis')
-    .order('service_date', { ascending: true })
-    .limit(3000)
-  if (startDate) toBill = toBill.gte('service_date', startDate)
-  if (endDate) toBill = toBill.lte('service_date', endDate)
-  if (insurer) toBill = toBill.ilike('insurance_provider', insurer)
+  const buildToBill = () => {
+    let query = ctx.client.from('claims').select(TO_BILL_CLAIM_SELECT)
+      .eq('organization_id', ctx.organizationId)
+      .eq('billing_stage', 'to_bill')
+      .not('insurance_provider', 'ilike', 'nhis')
+      .order('service_date', { ascending: true })
+      .order('id', { ascending: true })
+    if (startDate) query = query.gte('service_date', startDate)
+    if (endDate) query = query.lte('service_date', endDate)
+    if (insurer) query = query.ilike('insurance_provider', insurer)
+    return query
+  }
 
-  const [toBillResult, billsResult] = await Promise.all([
-    toBill,
+  // Every waiting visit: "bill all" takes them all, so the screen must show them all.
+  const [toBill, billsResult] = await Promise.all([
+    fetchEveryClaim(buildToBill).catch((error) => {
+      throw new Error(error?.message || 'Unable to load visits waiting to be billed.')
+    }),
     ctx.client.from('insurance_bills').select(BILL_SELECT)
       .eq('organization_id', ctx.organizationId)
       .order('created_at', { ascending: false })
@@ -250,7 +258,7 @@ const getWorkspace = async (ctx: InsuranceContext) => {
   ])
 
   return {
-    toBill: unwrap<unknown[]>(toBillResult, 'Unable to load visits waiting to be billed.') || [],
+    toBill,
     bills: unwrap<unknown[]>(billsResult, 'Unable to load insurance bills.') || [],
   }
 }
