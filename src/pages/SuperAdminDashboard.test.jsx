@@ -4,6 +4,7 @@ import SuperAdminDashboard from './SuperAdminDashboard'
 
 const mocks = vi.hoisted(() => ({
   getTenantAdminDashboard: vi.fn(),
+  getOverdueInvoiceCounts: vi.fn(),
   navigate: vi.fn(),
 }))
 
@@ -15,11 +16,16 @@ vi.mock('../services/tenantAdminService', () => ({
   getTenantAdminDashboard: mocks.getTenantAdminDashboard,
 }))
 
+vi.mock('../services/overdueInvoicesService', () => ({
+  getOverdueInvoiceCounts: mocks.getOverdueInvoiceCounts,
+}))
+
 describe('SuperAdminDashboard', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-04-18T12:00:00+01:00'))
     vi.clearAllMocks()
+    mocks.getOverdueInvoiceCounts.mockResolvedValue({})
   })
 
   afterEach(() => {
@@ -74,6 +80,28 @@ describe('SuperAdminDashboard', () => {
     expect(screen.getAllByText('Alpha Pharmacy').length).toBeGreaterThan(0)
     expect(screen.getByText('Beta Pharmacy needs its first branch.')).toBeInTheDocument()
     expect(screen.getByText('Beta Pharmacy is missing a contact email or phone number.')).toBeInTheDocument()
+  })
+
+  it('lists overdue facilities apart from renewals coming up, including unpaid invoices', async () => {
+    const facility = (id, name, ends) => ({
+      id, name, status: 'active', subscription_tier: 'basic', subscription_ends_at: ends,
+      created_at: '2026-04-01T09:00:00.000Z', email: 'a@b.test', phone: '+233 000 000 000',
+    })
+    mocks.getTenantAdminDashboard.mockResolvedValue({
+      organizations: [
+        facility('late', 'Late Pharmacy', '2025-01-01T00:00:00.000Z'),
+        facility('owing', 'Owing Pharmacy', '2027-01-01T00:00:00.000Z'),
+        facility('soon', 'Soon Pharmacy', '2026-04-20T00:00:00.000Z'),
+      ],
+      userCounts: { late: 1, owing: 1, soon: 1 },
+      branchCounts: { late: 1, owing: 1, soon: 1 },
+    })
+    mocks.getOverdueInvoiceCounts.mockResolvedValue({ owing: 2 })
+    render(<SuperAdminDashboard />)
+    expect(await screen.findByText('2 unpaid invoices past due')).toBeInTheDocument()
+    expect(screen.getByText(/Subscription overdue by/)).toBeInTheDocument()
+    expect(screen.getByText('Renewals due soon').parentElement).toHaveTextContent('1')
+    expect(screen.getByText('Attention Needed').closest('article')).toHaveTextContent('2 overdue, 1 due soon')
   })
 
   it('counts every setup gap, not just the ones listed', async () => {

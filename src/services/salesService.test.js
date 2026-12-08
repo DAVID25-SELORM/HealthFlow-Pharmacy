@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   getUserBranchIdsByUserIds: vi.fn(),
+  getBranchUserIds: vi.fn(async () => []),
   recordCashbookMovementIfSessionOpen: vi.fn(),
   addShiftMovement: vi.fn(),
   rpc: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('./auditService', () => ({
 
 vi.mock('./branchService', () => ({
   getUserBranchIdsByUserIds: mocks.getUserBranchIdsByUserIds,
+  getBranchUserIds: mocks.getBranchUserIds,
 }))
 
 vi.mock('./cashbookService', () => ({
@@ -352,6 +354,17 @@ describe('sales reads are limited to one branch when asked (BRANCH-001)', () => 
     mocks.from.mockReturnValueOnce(unscoped)
     await getAllSales({ paymentStatus: 'completed' })
     expect(unscoped.eq.mock.calls.filter(([column]) => column === 'branch_id')).toHaveLength(0)
+  })
+
+  it('counts old sales with no branch under the seller branch', async () => {
+    mocks.getBranchUserIds.mockResolvedValueOnce(['seller-1'])
+    const query = makeQuery()
+    query.or = vi.fn(() => query)
+    mocks.from.mockReturnValue(query)
+
+    await getAllSales({ branchId: 'branch-b' })
+
+    expect(query.or).toHaveBeenCalledWith('branch_id.eq.branch-b,and(branch_id.is.null,sold_by.in.(seller-1))')
   })
 
   const saleRows = (from, count) => Array.from({ length: count }, (_, index) => ({ id: `sale-${from + index}` }))

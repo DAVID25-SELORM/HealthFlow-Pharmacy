@@ -67,6 +67,12 @@ export const getUserBranchIdsByUserIds = async (userIds = []) => {
  * Get all branches for the current user's organization.
  * Main branch is always first, others sorted by name.
  */
+export const getBranchUserIds = async (branchId) => {
+  const { data, error } = await supabase.from('users').select('id').eq('branch_id', branchId)
+  if (error) throw error
+  return (data || []).map((user) => user.id)
+}
+
 export const getBranches = async () => {
   const { data, error } = await supabase
     .from('branches')

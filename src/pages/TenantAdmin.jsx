@@ -710,6 +710,7 @@ const TenantAdmin = () => {
                     <option value="professional">Professional</option>
                     <option value="premium">Premium</option>
                   </select>
+                  <p className="field-hint">For billing records only. Tier and the module ticks decide what the facility can use.</p>
                 </div>
                 <div className="tenant-form-group">
                   <label>Billing Status</label>
@@ -1387,6 +1388,7 @@ const TenantAdmin = () => {
                       <option value="professional">Professional</option>
                       <option value="premium">Premium</option>
                     </select>
+                    <p className="field-hint">For billing records only. Tier and the module ticks decide what the facility can use.</p>
                   </div>
                   <div className="tenant-form-group">
                     <label>Billing Status</label>

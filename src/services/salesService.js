@@ -2,7 +2,8 @@ import { supabase } from '../lib/supabase'
 import { addSaleInstructions, saveSaleInstructions } from './saleInstructionsService'
 import { assertNonNegativeNumber, toNumber } from '../utils/validation'
 import { tryLogAuditEvent } from './auditService'
-import { getUserBranchIdsByUserIds } from './branchService'
+import { getUserBranchIdsByUserIds, getBranchUserIds } from './branchService'
+import { branchSalesFilter } from '../utils/branchSales'
 import { recordCashbookMovementIfSessionOpen } from './cashbookService'
 import { addShiftMovement } from './shiftService'
 import { mayRefundSales } from '../utils/refundPermission'
@@ -410,6 +411,7 @@ export const getAllSales = async (filters = {}) => {
     ),
     patients (full_name)
   `
+  const sellerIds = await getSellerIdsForBranch(filters.branchId)
   const buildQuery = () => {
     let query = supabase
       .from('sales')
@@ -435,9 +437,8 @@ export const getAllSales = async (filters = {}) => {
       query = query.eq('payment_status', filters.paymentStatus)
     }
 
-    // BRANCH-001: staff who belong to a branch see that branch's sales only.
     if (filters.branchId) {
-      query = query.eq('branch_id', filters.branchId)
+      query = limitSalesToBranch(query, filters.branchId, sellerIds)
     }
 
     return query
@@ -516,8 +517,25 @@ export const getTodaysSales = async () => {
   return data
 }
 
+const getSellerIdsForBranch = async (branchId) => {
+  if (!branchId) return []
+  try {
+    return await getBranchUserIds(branchId)
+  } catch (error) {
+    console.warn('Old sales without a branch could not be matched to this branch:', error)
+    return []
+  }
+}
+
+// BRANCH-001: staff who belong to a branch see that branch's sales only.
+const limitSalesToBranch = (query, branchId, sellerIds) => {
+  const filter = branchSalesFilter(branchId, sellerIds)
+  return filter ? query.or(filter) : query.eq('branch_id', branchId)
+}
+
 // Get recent sales
 export const getRecentSales = async (limit = 10, { branchId = '' } = {}) => {
+  const sellerIds = await getSellerIdsForBranch(branchId)
   let query = supabase
     .from('sales')
     .select(`
@@ -528,9 +546,8 @@ export const getRecentSales = async (limit = 10, { branchId = '' } = {}) => {
     .order('sale_date', { ascending: false })
     .limit(limit)
 
-  // BRANCH-001: staff who belong to a branch see that branch's sales only.
   if (branchId) {
-    query = query.eq('branch_id', branchId)
+    query = limitSalesToBranch(query, branchId, sellerIds)
   }
 
   const { data, error } = await query

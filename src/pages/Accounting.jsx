@@ -10,6 +10,7 @@ import { useNotification } from '../context/NotificationContext'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { formatLocalDate, getFirstDayOfLocalMonth } from '../utils/date'
 import { getBranches } from '../services/branchService'
+import { useBranchScope } from '../hooks/useBranchScope'
 import {
   getExpenses, createExpense, cancelExpense,
   getExpenseCategories,
@@ -115,13 +116,16 @@ const Accounting = () => {
       validate: isValidDateInput,
     }
   )
-  const [branchFilter, setBranchFilter] = useSessionStorageState(
+  // BRANCH-005: staff limited to a branch see that branch's money records only.
+  const ownBranchId = useBranchScope()
+  const [chosenBranch, setBranchFilter] = useSessionStorageState(
     ACCOUNTING_STORAGE_KEYS.branchFilter,
     'all',
     {
       validate: (value) => typeof value === 'string' && value.length > 0,
     }
   )
+  const branchFilter = ownBranchId || chosenBranch
   const [branches, setBranches]     = useState([])
   const [loading, setLoading]       = useState(false)
   const [error, setError]           = useState('')
@@ -1299,8 +1303,10 @@ const Accounting = () => {
             <select className="acc-branch-select"
               value={branchFilter}
               onChange={(e) => setBranchFilter(e.target.value)}>
-              <option value="all">All Branches</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {!ownBranchId && <option value="all">All Branches</option>}
+              {branches
+                .filter((b) => !ownBranchId || b.id === ownBranchId)
+                .map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           )}
           <button className="btn btn-primary" onClick={refresh} disabled={loading}>
