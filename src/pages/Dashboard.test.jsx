@@ -98,6 +98,20 @@ describe('Dashboard', () => {
     expect(screen.getByText('No claims yet')).toBeInTheDocument()
   })
 
+  it('offers selling and patient registration only to people who can open those screens', async () => {
+    mocks.useAuth.mockReturnValue({ role: 'admin' })
+    const first = render(<Dashboard />)
+    expect(await screen.findByText('Dispense / Sell')).toBeInTheDocument()
+    expect(screen.getByText('Register Patient')).toBeInTheDocument()
+    first.unmount()
+
+    mocks.useAuth.mockReturnValue({ role: 'inventory_officer' })
+    render(<Dashboard />)
+    await screen.findByText(/Welcome back/)
+    expect(screen.queryByText('Dispense / Sell')).toBeNull()
+    expect(screen.queryByText('Register Patient')).toBeNull()
+  })
+
   it('shows the branch of a member of staff who belongs to one, and nothing for staff without a branch', async () => {
     mocks.useAuth.mockReturnValue({ role: 'branch_manager', branch: { id: 'b1', name: 'SELORM LAPAZ' } })
     const { unmount } = render(<Dashboard />)

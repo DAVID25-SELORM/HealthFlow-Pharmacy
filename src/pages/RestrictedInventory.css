@@ -4,6 +4,8 @@
 .restricted-inventory-header h1 { margin: 4px 0; font-size: 28px; letter-spacing: 0; }
 .restricted-inventory-header p { margin: 0; color: #66737c; }
 .restricted-inventory-header button, .restricted-status-editor button { display: inline-flex; align-items: center; gap: 7px; border: 0; background: #078b78; color: white; padding: 9px 13px; border-radius: 6px; cursor: pointer; }
+.restricted-shop-picker { display: grid; gap: 5px; max-width: 360px; margin-bottom: 14px; font-size: 13px; font-weight: 600; }
+.restricted-shop-picker select { min-height: 38px; border: 1px solid #cbd7d4; padding: 7px; background: white; }
 .restricted-inventory-error { border: 1px solid #e5a0a0; background: #fff1f1; color: #9e2424; padding: 12px; margin-bottom: 14px; }
 .restricted-inventory-empty { min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 1px solid #dfe6e4; background: white; }
 .restricted-inventory-table-wrap { overflow-x: auto; border: 1px solid #dfe6e4; background: white; }

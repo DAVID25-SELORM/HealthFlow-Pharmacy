@@ -1566,10 +1566,17 @@ const Settings = () => {
     }
   }
 
-  const handleDeactivateBranch = async (branchId) => {
+  const handleDeactivateBranch = async (branch) => {
+    const confirmed = await requestAppConfirmation({
+      title: `Deactivate "${branch.name}"?`,
+      warning: 'This takes effect at once. First move its stock and finish any transfers on the way to it, and move its staff to another branch.',
+      confirmText: 'Deactivate branch',
+    })
+    if (!confirmed) return
+
     setError('')
     try {
-      await deactivateBranch(branchId)
+      await deactivateBranch(branch.id)
       notify('Branch deactivated', 'info')
       await loadSettings()
     } catch (err) {
@@ -3449,7 +3456,7 @@ const Settings = () => {
                           <button
                             type="button"
                             className="btn btn-outline btn-sm"
-                            onClick={() => handleDeactivateBranch(br.id)}
+                            onClick={() => handleDeactivateBranch(br)}
                           >
                             Deactivate
                           </button>

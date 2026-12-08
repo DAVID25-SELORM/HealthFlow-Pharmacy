@@ -640,7 +640,7 @@ const Inventory = () => {
       return
     }
     setEditingDrugId(drug.id)
-    setFormData(mapDrugToForm(drug))
+    setFormData({ ...mapDrugToForm(drug), originalQuantity: drug.quantity ?? 0 })
     setPriceEditedManually(false)
     setShowDrugModal(true)
   }

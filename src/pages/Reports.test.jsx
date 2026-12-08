@@ -371,6 +371,67 @@ describe('Reports', () => {
       expect(summary).toMatch(/Not counted \(refunded, cancelled or pending\): 3 \([^)]*300\.00\)/)
     }, 20000)
 
+    const exportReport = async (title) => {
+      const { downloadCsv } = await import('../services/reportsService')
+      const card = [...document.querySelectorAll('.report-card')].find((node) => node.textContent.includes(title))
+      const button = within(card).getAllByRole('button')[0]
+      fireEvent.click(button)
+      fireEvent.click(screen.getByRole('button', { name: /export all csv/i }))
+      const [, headers, rows, metadata] = downloadCsv.mock.calls.at(-1)
+      return { headers, rows, metadata: JSON.stringify(metadata) }
+    }
+
+    it('gives one movement row per medicine and counts only stock that arrived', async () => {
+      mocks.getReportBundle.mockResolvedValue({
+        ...complete,
+        metrics: {},
+        nhisClaims: [],
+        drugs: [
+          { id: 'batch-a', name: 'Cetirizine', unit: 'tablet', quantity: 6, expiry_date: '2020-01-01' },
+          { id: 'batch-b', name: 'Cetirizine', unit: 'tablet', quantity: 10, expiry_date: '2099-01-01' },
+        ],
+        sales: [{ id: 's1', payment_status: 'completed', sale_items: [{ drug_id: 'batch-a', drug_name: 'Cetirizine', quantity: 2 }, { drug_id: 'batch-b', drug_name: 'Cetirizine', quantity: 3 }] }],
+        purchases: [
+          { id: 'p1', status: 'completed', total_amount: 40, purchase_items: [{ drug_id: 'batch-b', drug_name: 'Cetirizine', quantity: 8 }] },
+          { id: 'p2', status: 'ordered', total_amount: 25, purchase_items: [{ drug_id: 'batch-b', drug_name: 'Cetirizine', quantity: 50, received_quantity: 0 }] },
+        ],
+      })
+      const { container } = render(<Reports />)
+      generate()
+      await waitFor(() => expect(summaryCard(container, 'Sales')).toHaveTextContent('transactions'))
+      fireEvent.click(screen.getByRole('tab', { name: /drug utilization/i }))
+      const { headers, rows } = await exportReport('Drug Movement Report')
+      expect(headers).toEqual(['Drug', 'Opening Stock Estimate', 'Received', 'Dispensed', 'Expired In Stock', 'Current Balance', 'Unit', 'Branch'])
+      expect(rows).toEqual([['Cetirizine', 13, 8, 5, 6, 16, 'tablet', 'Main']])
+    }, 20000)
+
+    it('shows what was ordered from suppliers, with no invented payment figures', async () => {
+      mocks.getReportBundle.mockResolvedValue({
+        ...complete,
+        metrics: {},
+        suppliers: [{ id: 'sup-1', name: 'Acme', is_active: false }],
+        purchases: [
+          { id: 'p1', supplier_id: 'sup-1', status: 'completed', total_amount: 40 },
+          { id: 'p2', supplier_id: 'sup-1', status: 'draft', total_amount: 1000 },
+          { id: 'p3', supplier_id: 'sup-1', status: 'cancelled', total_amount: 2000 },
+        ],
+      })
+      const { container } = render(<Reports />)
+      generate()
+      await waitFor(() => expect(summaryCard(container, 'Purchases')).toHaveTextContent('40.00'))
+      fireEvent.click(screen.getByRole('tab', { name: /purchases/i }))
+      const suppliers = await exportReport('Supplier Purchases Report')
+      expect(suppliers.headers).not.toContain('Outstanding Balance')
+      expect(suppliers.rows[0][5]).toBe(1)
+      expect(suppliers.rows[0][6]).toContain('40.00')
+      expect(suppliers.rows[0][7]).toBe('inactive')
+      const purchases = await exportReport('Purchases Report')
+      expect(purchases.headers).not.toContain('Balance')
+      expect(purchases.headers).not.toContain('Paid')
+      expect(purchases.metadata).toMatch(/Ordered value: [^"]*40\.00/)
+      expect(purchases.metadata).toContain('Not counted (draft or cancelled): 2')
+    }, 20000)
+
     it('shows no warning when everything is loaded', async () => {
       mocks.getReportBundle.mockResolvedValue(complete)
       const { container } = render(<Reports />)

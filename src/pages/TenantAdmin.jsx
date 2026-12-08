@@ -172,6 +172,7 @@ const TenantAdmin = () => {
     }
   )
   const [orgUsers, setOrgUsers] = useState({})
+  const [orgUserErrors, setOrgUserErrors] = useState({})
 
   // Edit pharmacy modal
   const [editOrg, setEditOrg] = useState(null)
@@ -193,11 +194,12 @@ const TenantAdmin = () => {
       return
     }
 
+    setOrgUserErrors((prev) => ({ ...prev, [orgId]: '' }))
     try {
       const users = await getOrganizationUsers(orgId)
       setOrgUsers((prev) => ({ ...prev, [orgId]: users }))
-    } catch {
-      // silently fail
+    } catch (err) {
+      setOrgUserErrors((prev) => ({ ...prev, [orgId]: err?.message || 'Please try again.' }))
     }
   }, [])
 
@@ -584,6 +586,8 @@ const TenantAdmin = () => {
                     <option value="existing">Existing NHIA API</option>
                     <option value="otac">OTAC — configure and enable after creation</option>
                   </select>
+                </div>
+                <div className="tenant-form-group">
                   <label>Subdomain *</label>
                   <div className="subdomain-row">
                     <input
@@ -1089,6 +1093,13 @@ const TenantAdmin = () => {
                                   </tbody>
                                 </table>
                               )
+                            ) : orgUserErrors[org.id] ? (
+                              <p className="no-users" role="alert">
+                                The users could not be loaded. {orgUserErrors[org.id]}{' '}
+                                <button type="button" className="btn btn-outline" onClick={() => void loadOrganizationUsers(org.id)}>
+                                  Try again
+                                </button>
+                              </p>
                             ) : (
                               <p className="no-users">Loading...</p>
                             )}

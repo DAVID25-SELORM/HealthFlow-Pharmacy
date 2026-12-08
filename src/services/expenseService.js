@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import { formatLocalDate } from '../utils/date'
+import { fetchAllRows } from '../utils/fetchAllRows'
 import { assertPositiveNumber, assertRequiredText, normalizeText } from '../utils/validation'
 import { tryLogAuditEvent } from './auditService'
 import { recordCashbookMovementIfSessionOpen } from './cashbookService'
@@ -40,7 +41,7 @@ export const deactivateExpenseCategory = async (id) => {
   if (error) throw error
 }
 
-export const getExpenses = async (filters = {}) => {
+export const getExpenses = async (filters = {}) => fetchAllRows(() => {
   let query = supabase
     .from('expenses')
     .select(`
@@ -50,6 +51,7 @@ export const getExpenses = async (filters = {}) => {
     `)
     .order('expense_date', { ascending: false })
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
 
   if (filters.startDate) query = query.gte('expense_date', filters.startDate)
   if (filters.endDate) query = query.lte('expense_date', filters.endDate)
@@ -58,10 +60,8 @@ export const getExpenses = async (filters = {}) => {
   if (filters.categoryId) query = query.eq('category_id', filters.categoryId)
   if (filters.paymentMethod) query = query.eq('payment_method', filters.paymentMethod)
 
-  const { data, error } = await query
-  if (error) throw error
-  return data
-}
+  return query
+})
 
 export const createExpense = async (expenseData) => {
   const payload = {
@@ -173,17 +173,18 @@ export const cancelExpense = async (id) => {
 }
 
 export const getExpenseSummary = async (startDate, endDate, branchId = null) => {
-  let query = supabase
-    .from('expenses')
-    .select('category_id, expense_categories(name,code), amount, payment_method, branch_id')
-    .eq('status', 'posted')
-    .gte('expense_date', startDate)
-    .lte('expense_date', endDate)
+  const data = await fetchAllRows(() => {
+    let query = supabase
+      .from('expenses')
+      .select('category_id, expense_categories(name,code), amount, payment_method, branch_id')
+      .eq('status', 'posted')
+      .gte('expense_date', startDate)
+      .lte('expense_date', endDate)
+      .order('id', { ascending: true })
 
-  if (branchId) query = query.eq('branch_id', branchId)
-
-  const { data, error } = await query
-  if (error) throw error
+    if (branchId) query = query.eq('branch_id', branchId)
+    return query
+  })
 
   const totalExpenses = data.reduce((sum, row) => sum + Number(row.amount), 0)
 

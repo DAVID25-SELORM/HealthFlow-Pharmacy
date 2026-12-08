@@ -1,9 +1,10 @@
 import { supabase } from '../lib/supabase'
 import { formatLocalDate } from '../utils/date'
+import { fetchAllRows } from '../utils/fetchAllRows'
 import { assertNonNegativeNumber, assertPositiveNumber } from '../utils/validation'
 import { tryLogAuditEvent } from './auditService'
 
-export const getCashbookSessions = async (filters = {}) => {
+export const getCashbookSessions = async (filters = {}) => fetchAllRows(() => {
   let query = supabase
     .from('cashbook_sessions')
     .select(`
@@ -13,16 +14,15 @@ export const getCashbookSessions = async (filters = {}) => {
     `)
     .order('business_date', { ascending: false })
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
 
   if (filters.branchId) query = query.eq('branch_id', filters.branchId)
   if (filters.status) query = query.eq('status', filters.status)
   if (filters.startDate) query = query.gte('business_date', filters.startDate)
   if (filters.endDate) query = query.lte('business_date', filters.endDate)
 
-  const { data, error } = await query
-  if (error) throw error
-  return data
-}
+  return query
+})
 
 export const getTodaySession = async (branchId, businessDate = formatLocalDate()) => {
   const { data, error } = await supabase
@@ -256,16 +256,18 @@ const syncSessionExpectedCash = async (sessionId, delta) => {
 }
 
 export const getCashbookSummary = async (startDate, endDate, branchId = null) => {
-  let query = supabase
-    .from('cashbook_sessions')
-    .select('opening_cash, expected_cash, counted_cash, cash_variance, status, business_date, branches(id,name)')
-    .gte('business_date', startDate)
-    .lte('business_date', endDate)
+  const data = await fetchAllRows(() => {
+    let query = supabase
+      .from('cashbook_sessions')
+      .select('opening_cash, expected_cash, counted_cash, cash_variance, status, business_date, branches(id,name)')
+      .gte('business_date', startDate)
+      .lte('business_date', endDate)
+      .order('business_date', { ascending: true })
+      .order('id', { ascending: true })
 
-  if (branchId) query = query.eq('branch_id', branchId)
-
-  const { data, error } = await query
-  if (error) throw error
+    if (branchId) query = query.eq('branch_id', branchId)
+    return query
+  })
 
   const closed = data.filter((session) => session.status === 'closed')
   const variance = closed.reduce((sum, session) => sum + Number(session.cash_variance || 0), 0)

@@ -102,6 +102,25 @@ describe('TenantAdmin', () => {
     })
   })
 
+  it('says when a facility user list cannot be loaded, and can try again', async () => {
+    window.sessionStorage.setItem('healthflow.tenantAdmin.expandedOrgId', JSON.stringify('org-1'))
+    mocks.getTenantAdminDashboard.mockResolvedValue({
+      organizations: [{ id: 'org-1', name: 'Alpha Pharmacy', subdomain: 'alpha', status: 'active', subscription_tier: 'pro', created_at: '2026-04-01T09:00:00.000Z' }],
+      userCounts: {},
+      branchCounts: {},
+    })
+    mocks.getOrganizationUsers
+      .mockRejectedValueOnce(new Error('Connection lost.'))
+      .mockResolvedValue([{ id: 'user-1', full_name: 'Alice Mensah', email: 'alice@alpha.test', role: 'admin', is_active: true }])
+
+    render(<TenantAdmin />)
+
+    expect(await screen.findByText(/users could not be loaded/i)).toHaveTextContent('Connection lost.')
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Alice Mensah')).toBeInTheDocument()
+  })
+
   it('asks before saving a status or tier picked in the facility list', async () => {
     mocks.getTenantAdminDashboard.mockResolvedValue({
       organizations: [{

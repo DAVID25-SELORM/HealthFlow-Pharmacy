@@ -26,6 +26,8 @@ import {
   printReport,
 } from '../services/reportsService'
 import { formatAppDateTime } from '../utils/date'
+import { isExpiredMedicine } from '../utils/medicineExpiry'
+import { countedPurchaseTotal, isCountedPurchase, receivedPurchaseQuantity } from '../utils/purchaseCounting'
 import { isCompletedSale } from '../utils/saleStatus'
 import {
   PLATFORM_GENERATED_BY,
@@ -107,7 +109,6 @@ const numberValue = (value) => {
 }
 const getClaimAmount = (claim = {}) => numberValue(claim.total_amount ?? claim.totalAmount ?? claim.amount)
 const getSaleAmount = (sale = {}) => numberValue(sale.net_amount ?? sale.netAmount ?? sale.total_amount ?? sale.totalAmount)
-const getPurchaseAmount = (purchase = {}) => numberValue(purchase.total_amount ?? purchase.totalAmount ?? purchase.amount)
 const normalizeStatus = (value) => String(value || 'unspecified').toLowerCase()
 const compact = (values) => values.filter((value) => value !== undefined && value !== null && value !== '').join(' | ')
 const uniqueCount = (values) => new Set(values.filter(Boolean).map((value) => String(value))).size
@@ -470,30 +471,76 @@ const summarizeDrugUtilization = (lines) =>
     }))
     .sort((left, right) => right.quantity - left.quantity || right.patientsServed - left.patientsServed)
 
-const getDrugMovementRows = (bundle, lines) => {
-  const dispensedByDrug = summarizeDrugUtilization(lines).reduce((map, item) => {
-    map[normalizeDrugKey(item.drug)] = item
-    return map
-  }, {})
-  const purchaseItems = rowsOf(bundle.purchases).flatMap((purchase) => rowsOf(purchase.purchase_items || purchase.items))
-  const purchasesByDrug = purchaseItems.reduce((map, item) => {
-    const key = normalizeDrugKey(getDrugName(item), getDrugId(item))
-    map[key] = (map[key] || 0) + getLineQuantity(item)
-    return map
-  }, {})
-
-  return rowsOf(bundle.drugs)
-    .map((drug) => {
-      const key = normalizeDrugKey(drug.name, drug.id)
-      const byNameKey = normalizeDrugKey(drug.name)
-      const dispensed = dispensedByDrug[key]?.quantity || dispensedByDrug[byNameKey]?.quantity || 0
-      const purchased = purchasesByDrug[key] || purchasesByDrug[byNameKey] || 0
-      const balance = numberValue(drug.quantity)
-      const expired = drug.expiry_date && new Date(drug.expiry_date).getTime() < Date.now() ? balance : 0
-      const opening = balance + dispensed - purchased
-      return [drug.name, numberValue(opening), purchased, dispensed, 0, expired, balance, drug.unit || 'unit', getBranchId(drug)]
+// Payments to suppliers are not recorded anywhere, so this shows what was ordered, not what is owed.
+const getSupplierPurchaseRows = (bundle) => {
+  const counted = rowsOf(bundle.purchases).filter(isCountedPurchase)
+  return rowsOf(bundle.suppliers).map((supplier) => {
+    const name = supplier.name || supplier.supplier_name
+    const orders = counted.filter((purchase) => {
+      const supplierId = purchase.supplier_id || purchase.supplierId
+      if (supplierId) return String(supplierId) === String(supplier.id)
+      return normalizeKey(purchase.supplier_name || purchase.supplierName) === normalizeKey(name)
     })
-    .filter((row) => row[2] || row[3] || row[6])
+    return [
+      name,
+      supplier.contact_person || supplier.contactPerson || '',
+      supplier.phone,
+      supplier.email,
+      supplier.address || '',
+      orders.length,
+      money(countedPurchaseTotal(orders)),
+      supplier.is_active === false ? 'inactive' : 'active',
+    ]
+  })
+}
+
+// One row per medicine. Stock is held as one record per batch, and a sale can point at any of
+// them, so batches are added together before sales and purchases are set against them.
+const getDrugMovementRows = (bundle, lines) => {
+  const groups = new Map()
+  const groupById = new Map()
+  const groupByName = new Map()
+
+  rowsOf(bundle.drugs).forEach((drug) => {
+    const unit = drug.unit || 'unit'
+    const key = `${normalizeKey(drug.name)}|${normalizeKey(unit)}`
+    if (!groups.has(key)) {
+      groups.set(key, { name: drug.name, unit, balance: 0, expired: 0, purchased: 0, dispensed: 0, branches: new Set() })
+    }
+    const group = groups.get(key)
+    const balance = numberValue(drug.quantity)
+    group.balance += balance
+    if (isExpiredMedicine(drug)) group.expired += balance
+    group.branches.add(getBranchId(drug))
+    if (drug.id) groupById.set(String(drug.id), group)
+    if (!groupByName.has(normalizeKey(drug.name))) groupByName.set(normalizeKey(drug.name), group)
+  })
+
+  const findGroup = (id, name) => groupById.get(String(id || '')) || groupByName.get(normalizeKey(name))
+
+  rowsOf(lines).forEach((line) => {
+    const group = findGroup(line.drugId, line.drug)
+    if (group) group.dispensed += numberValue(line.quantity)
+  })
+  rowsOf(bundle.purchases).forEach((purchase) => {
+    rowsOf(purchase.purchase_items || purchase.items).forEach((item) => {
+      const group = findGroup(getDrugId(item), getDrugName(item))
+      if (group) group.purchased += receivedPurchaseQuantity(purchase, item)
+    })
+  })
+
+  return [...groups.values()]
+    .map((group) => [
+      group.name,
+      group.balance + group.dispensed - group.purchased,
+      group.purchased,
+      group.dispensed,
+      group.expired,
+      group.balance,
+      group.unit,
+      group.branches.size > 1 ? 'All branches' : [...group.branches][0],
+    ])
+    .filter((row) => row[2] || row[3] || row[5])
     .sort((left, right) => String(left[0]).localeCompare(String(right[0])))
 }
 
@@ -645,7 +692,7 @@ const getReportRows = (reportId, bundle, filters = {}) => {
       ]),
     },
     'drug-movement': {
-      headers: ['Drug', 'Opening Stock Estimate', 'Purchased', 'Dispensed', 'Adjustments', 'Expired', 'Current Balance', 'Unit', 'Branch'],
+      headers: ['Drug', 'Opening Stock Estimate', 'Received', 'Dispensed', 'Expired In Stock', 'Current Balance', 'Unit', 'Branch'],
       rows: getDrugMovementRows(bundle, dispensingLines),
     },
     'drug-utilization-trends': {
@@ -720,36 +767,22 @@ const getReportRows = (reportId, bundle, filters = {}) => {
       ]),
     },
     purchases: {
-      headers: ['Purchase No.', 'Supplier', 'Invoice No.', 'Date', 'Due Date', 'Status', 'Items', 'Total', 'Paid', 'Balance', 'Created By', 'Branch'],
+      headers: ['Purchase No.', 'Supplier', 'Invoice No.', 'Date', 'Status', 'Items', 'Total', 'Created By', 'Branch'],
       rows: rowsOf(bundle.purchases).map((purchase) => [
         purchase.purchase_number || purchase.purchaseNumber || purchase.invoice_number,
         purchase.supplier_name || purchase.supplierName || purchase.suppliers?.name,
         purchase.invoice_number || purchase.invoiceNumber,
         purchase.purchase_date || purchase.purchaseDate || purchase.created_at,
-        purchase.due_date || purchase.dueDate || '',
         purchase.status,
         rowsOf(purchase.purchase_items || purchase.items).length,
         money(purchase.total_amount ?? purchase.totalAmount),
-        money(purchase.paid_amount ?? purchase.paidAmount),
-        money((purchase.balance ?? purchase.balanceAmount) || getPurchaseAmount(purchase) - numberValue(purchase.paid_amount ?? purchase.paidAmount)),
         getUserId(purchase),
         getBranchId(purchase),
       ]),
     },
     'supplier-balances': {
-      headers: ['Supplier', 'Contact Person', 'Phone', 'Email', 'Address', 'Opening Balance', 'Purchases', 'Paid', 'Outstanding Balance', 'Status'],
-      rows: rowsOf(bundle.suppliers).map((supplier) => [
-        supplier.name || supplier.supplier_name,
-        supplier.contact_person || supplier.contactPerson || '',
-        supplier.phone,
-        supplier.email,
-        supplier.address || '',
-        money(supplier.opening_balance || supplier.openingBalance),
-        money(supplier.total_purchases || supplier.totalPurchases),
-        money(supplier.total_paid || supplier.totalPaid),
-        money(supplier.balance || supplier.outstanding_balance || supplier.outstandingBalance),
-        supplier.status || 'active',
-      ]),
+      headers: ['Supplier', 'Contact Person', 'Phone', 'Email', 'Address', 'Orders In Period', 'Ordered Value', 'Status'],
+      rows: getSupplierPurchaseRows(bundle),
     },
     patients: {
       headers: ['Patient', 'Phone', 'Gender', 'DOB/Age', 'Insurance Provider', 'Insurance ID', 'NHIS No.', 'Registered', 'Last Visit', 'Branch', 'Address'],
@@ -1040,8 +1073,8 @@ const getReportSummaryRows = (reportId, bundle, visibleRows = []) => {
     ],
     purchases: [
       [`Purchase records: ${purchases.length}`],
-      [`Purchase total: ${money(purchases.reduce((sum, purchase) => sum + getPurchaseAmount(purchase), 0))}`],
-      [`Outstanding balance: ${money(purchases.reduce((sum, purchase) => sum + numberValue((purchase.balance ?? purchase.balanceAmount) || getPurchaseAmount(purchase) - numberValue(purchase.paid_amount ?? purchase.paidAmount)), 0))}`],
+      [`Ordered value: ${money(countedPurchaseTotal(purchases))}`],
+      [`Not counted (draft or cancelled): ${purchases.filter((purchase) => !isCountedPurchase(purchase)).length}`],
     ],
     patients: [
       [`Patients: ${rowsOf(bundle.patients).length}`],

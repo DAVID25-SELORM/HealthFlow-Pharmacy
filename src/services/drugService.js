@@ -333,6 +333,11 @@ export const updateDrug = async (id, drugData) => {
     saleOnReturn: Boolean(drugData.saleOnReturn),
   }
 
+  // what the edit form showed, so the server can tell a real stock change from an old figure
+  if (drugData.originalQuantity !== undefined && drugData.originalQuantity !== null) {
+    payload.originalQuantity = Number(drugData.originalQuantity)
+  }
+
   if (Object.prototype.hasOwnProperty.call(drugData, 'costPrice')) {
     payload.costPrice = assertNonNegativeNumber(drugData.costPrice || 0, 'Cost price')
   }
