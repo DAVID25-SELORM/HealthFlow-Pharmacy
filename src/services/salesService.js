@@ -5,6 +5,7 @@ import { tryLogAuditEvent } from './auditService'
 import { getUserBranchIdsByUserIds } from './branchService'
 import { recordCashbookMovementIfSessionOpen } from './cashbookService'
 import { addShiftMovement } from './shiftService'
+import { mayRefundSales } from '../utils/refundPermission'
 
 /**
  * Sales Service
@@ -346,8 +347,7 @@ export const createSale = async (saleData) => {
 
 // Refund an existing sale and restore stock quantities
 export const refundSale = async ({ saleId, reason, role, canRefund = false }) => {
-  const normalizedRole = String(role || '').trim().toLowerCase()
-  if (normalizedRole !== 'admin' && !canRefund) {
+  if (!mayRefundSales(role, canRefund)) {
     throw new Error('Only admins or staff granted refund permission can process refunds.')
   }
 
