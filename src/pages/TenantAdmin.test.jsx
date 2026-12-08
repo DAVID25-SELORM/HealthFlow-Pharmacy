@@ -102,6 +102,32 @@ describe('TenantAdmin', () => {
     })
   })
 
+  it('sends only the dates the administrator changed when saving a facility', async () => {
+    mocks.getTenantAdminDashboard.mockResolvedValue({
+      organizations: [{
+        id: 'org-1', name: 'Alpha Pharmacy', subdomain: 'alpha', status: 'active', subscription_tier: 'pro',
+        created_at: '2026-04-01T09:00:00.000Z',
+        last_payment_at: '2026-11-05T14:32:10.000Z',
+        subscription_ends_at: '2027-01-01T00:00:00.000Z',
+      }],
+      userCounts: {}, branchCounts: {},
+    })
+    mocks.updateOrganizationDetails.mockResolvedValue({})
+
+    const { container } = render(<TenantAdmin />)
+    fireEvent.click(await screen.findByTitle('Edit facility'))
+    const subscriptionEnds = container.querySelector('input[type="date"][value="2027-01-01"]')
+    fireEvent.change(subscriptionEnds, { target: { value: '2027-06-30' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    await waitFor(() => expect(mocks.updateOrganizationDetails).toHaveBeenCalled())
+    const sent = mocks.updateOrganizationDetails.mock.calls[0][1]
+    expect(sent.subscriptionEndsAt).toBe('2027-06-30T00:00:00.000Z')
+    expect(sent.lastPaymentAt).toBeUndefined()
+    expect(sent.trialEndsAt).toBeUndefined()
+    expect(sent.nextPaymentDueAt).toBeUndefined()
+  })
+
   it('allows tenant admin to assign extra staff roles', async () => {
     window.sessionStorage.setItem('healthflow.tenantAdmin.expandedOrgId', JSON.stringify('org-1'))
 

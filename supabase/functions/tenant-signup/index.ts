@@ -1294,7 +1294,9 @@ const updateTenantOrganization = async (
       key !== 'can_use_offline_installer' &&
       key !== 'billing_notes' &&
       key !== 'last_payment_at' &&
-      key !== 'next_payment_due_at'
+      key !== 'next_payment_due_at' &&
+      key !== 'trial_ends_at' &&
+      key !== 'subscription_ends_at'
     ) {
       delete updatePayload[key]
     }
