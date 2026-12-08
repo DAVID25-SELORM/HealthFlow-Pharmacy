@@ -520,6 +520,11 @@
   color: var(--warning);
 }
 
+.patient-history-status.status-cancelled {
+  background: rgba(127, 140, 141, 0.15);
+  color: #5f6b6c;
+}
+
 .patient-history-status.status-rejected {
   background: rgba(231, 76, 60, 0.1);
   color: var(--danger);

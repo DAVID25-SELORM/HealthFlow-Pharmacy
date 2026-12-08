@@ -261,12 +261,22 @@ const syncDrugEvent = async (supabase, row) => {
   return { localId: row.entity_id }
 }
 
+const findSyncedSaleNumber = db.prepare('SELECT remote_sale_number FROM sales WHERE id = ?')
+
+// The cloud links a claim to its sale by this note, so a refund there also cancels the claim.
+const withCloudSaleReference = (claimPayload, localSaleId) => {
+  const saleNumber = localSaleId ? findSyncedSaleNumber.get(localSaleId)?.remote_sale_number : null
+  if (!claimPayload || !saleNumber) return claimPayload
+  const notes = String(claimPayload.notes || '').replace('Auto-created from local branch POS sale.', `Auto-created from POS sale ${saleNumber}.`)
+  return { ...claimPayload, notes }
+}
+
 const syncClaimSubmitted = async (supabase, row) => {
   const payload = parseJson(row.payload_json)
   const { data, error } = await supabase.rpc('branch_sync_create_claim_transaction', {
     p_sync_token: config.branchSyncToken,
     p_local_claim_id: payload.local_claim_id || row.entity_id,
-    claim_payload: payload.claim_payload,
+    claim_payload: withCloudSaleReference(payload.claim_payload, payload.linked_local_sale_id),
   })
 
   if (error) {

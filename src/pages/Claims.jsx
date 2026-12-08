@@ -518,6 +518,7 @@ const Claims = () => {
       pending: 'status-pending',
       rejected: 'status-rejected',
       processing: 'status-processing',
+      cancelled: 'status-cancelled',
     }
 
     return classes[status] || 'status-pending'
@@ -632,6 +633,11 @@ const Claims = () => {
                     <span className={`status-badge ${getStatusClass(claim.claim_status)}`}>
                       {claim.claim_status}
                     </span>
+                    {claim.sale_refunded_at && (
+                      <span className="claim-insurance-id">
+                        {claim.claim_status === 'cancelled' ? 'Sale refunded' : 'Sale refunded: tell the insurer'}
+                      </span>
+                    )}
                     {claim.claim_status === 'pending' && BILLING_STAGE_LABELS[claim.billing_stage] && (
                       <span className="claim-insurance-id">{BILLING_STAGE_LABELS[claim.billing_stage]}</span>
                     )}

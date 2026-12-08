@@ -280,6 +280,11 @@
   color: var(--info);
 }
 
+.claims-page .status-cancelled {
+  background: rgba(127, 140, 141, 0.15);
+  color: #5f6b6c;
+}
+
 .claims-page .action-buttons {
   display: flex;
   gap: 0.35rem;

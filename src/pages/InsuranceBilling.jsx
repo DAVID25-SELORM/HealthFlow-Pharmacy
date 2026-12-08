@@ -784,7 +784,10 @@ const BillDetail = ({ bill, busy, canAddVisits, onClose, onPrint, onExcel, onPor
             {summary.claims.map((claim) => (
               <tr key={claim.id}>
                 <td>{formatAppDate(claim.service_date)}<div className="lines">{claim.claim_number}</div></td>
-                <td>{claim.patient_name}<div className="lines">{claim.insurance_id}</div></td>
+                <td>
+                  {claim.patient_name}<div className="lines">{claim.insurance_id}</div>
+                  {claim.sale_refunded_at && <div className="lines"><strong>Sale refunded: tell the insurer</strong></div>}
+                </td>
                 <td><div className="lines">{medicinesSummary(claim)}</div></td>
                 <td className="num">{formatMoney(claim.total_amount)}</td>
                 {!isDraft && (
