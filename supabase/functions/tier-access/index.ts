@@ -2831,7 +2831,10 @@ const getClaimsStatistics = async (
     approved: rows.filter((row) => row.claim_status === 'approved').length,
     rejected: rows.filter((row) => row.claim_status === 'rejected').length,
     processing: rows.filter((row) => row.claim_status === 'processing').length,
-    totalAmount: rows.reduce((sum, row) => sum + Number.parseFloat(String(row.total_amount || 0)), 0),
+    // A cancelled claim (its sale was refunded) is listed but is no longer money to claim.
+    totalAmount: rows
+      .filter((row) => row.claim_status !== 'cancelled')
+      .reduce((sum, row) => sum + Number.parseFloat(String(row.total_amount || 0)), 0),
     approvedAmount: rows
       .filter((row) => row.claim_status === 'approved')
       .reduce((sum, row) => sum + Number.parseFloat(String(row.total_amount || 0)), 0),
@@ -2844,10 +2847,9 @@ const getClaimsStatisticsFromRows = (rows: Record<string, unknown>[]) => ({
   approved: rows.filter((row) => row.claim_status === 'approved').length,
   rejected: rows.filter((row) => row.claim_status === 'rejected').length,
   processing: rows.filter((row) => row.claim_status === 'processing').length,
-  totalAmount: rows.reduce(
-    (sum, row) => sum + Number.parseFloat(String(row.total_amount || 0)),
-    0
-  ),
+  totalAmount: rows
+    .filter((row) => row.claim_status !== 'cancelled')
+    .reduce((sum, row) => sum + Number.parseFloat(String(row.total_amount || 0)), 0),
   approvedAmount: rows
     .filter((row) => row.claim_status === 'approved')
     .reduce(

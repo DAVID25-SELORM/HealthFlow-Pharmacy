@@ -201,3 +201,31 @@ describe('insurer monthly visit limit column', () => {
     await db.close()
   })
 })
+
+describe('a refunded sale and the billing steps (INS-005)', () => {
+  it('drops the claim from the draft bill and never lets it be billed again', async () => {
+    const db = new PGlite()
+    await db.exec(baseSchema)
+    await db.exec(migration)
+    await db.exec(`
+      alter table claims add column notes text;
+      create table sales(id uuid primary key default gen_random_uuid(), organization_id uuid, sale_number text unique, payment_status text);
+      insert into sales(organization_id, sale_number, payment_status) values ('${ORG}', 'S-1', 'completed');
+      update claims set notes = 'Auto-created from POS sale S-1.' where id = '${C1}';
+    `)
+    await db.exec(readFileSync('supabase/migrations/20261208110000_refund_cancels_insurance_claim.sql', 'utf8').replace(/^notify .*$/gm, ''))
+    const { bill_id: billId } = await json(db, `select create_insurance_bill('${ORG}', '${ACTOR}', 'GLICO Healthcare', '2026-11-01', '2026-11-30')`)
+
+    await db.exec(`update sales set payment_status = 'refunded' where sale_number = 'S-1'`)
+
+    expect(await one(db, `select claim_status, billing_stage, bill_id from claims where id = '${C1}'`))
+      .toEqual({ claim_status: 'cancelled', billing_stage: 'cancelled', bill_id: null })
+    expect((await db.query(`select claim_number from claims where bill_id = '${billId}'`)).rows).toEqual([{ claim_number: 'CLM-2' }])
+    await expect(db.query(`select add_claims_to_insurance_bill('${ORG}', '${ACTOR}', '${billId}', array['${C1}']::uuid[])`))
+      .rejects.toThrow(/Only this insurer/)
+    await db.query(`select delete_insurance_bill('${ORG}', '${ACTOR}', '${billId}')`)
+    const again = await json(db, `select create_insurance_bill('${ORG}', '${ACTOR}', 'GLICO Healthcare', '2026-11-01', '2026-11-30')`)
+    expect(again.claim_count).toBe(1)
+    await db.close()
+  })
+})

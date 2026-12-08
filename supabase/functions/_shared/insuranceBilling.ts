@@ -97,7 +97,7 @@ export const PROVIDER_SELECT = 'id, name, per_visit_limit, max_visits_per_month,
 
 const CLAIM_LINE_FIELDS = 'id, drug_id, drug_name, quantity, unit_price, total_price'
 export const TO_BILL_CLAIM_SELECT = `id, claim_number, patient_id, patient_name, insurance_provider, insurance_id, service_date, total_amount, claim_status, billing_stage, notes, branch_id, claim_items (${CLAIM_LINE_FIELDS}), patients (phone), branches (id, name)`
-export const BILL_SELECT = `*, claims (id, claim_number, patient_id, patient_name, insurance_id, service_date, total_amount, claim_status, approval_amount, rejection_reason, billing_stage, notes, branch_id, claim_items (${CLAIM_LINE_FIELDS}), claim_payments (paid_amount, payment_date, payment_method, payment_reference))`
+export const BILL_SELECT = `*, claims (id, claim_number, patient_id, patient_name, insurance_id, service_date, total_amount, claim_status, approval_amount, rejection_reason, billing_stage, sale_refunded_at, notes, branch_id, claim_items (${CLAIM_LINE_FIELDS}), claim_payments (paid_amount, payment_date, payment_method, payment_reference))`
 
 const getProviders = async (ctx: InsuranceContext) => {
   const rows = unwrap<Record<string, unknown>[]>(
@@ -215,6 +215,7 @@ const getPatientVisits = async (ctx: InsuranceContext) => {
       .eq('patient_id', patientId)
       .ilike('insurance_provider', escapeLike(insurer))
       .neq('claim_status', 'rejected')
+      .neq('claim_status', 'cancelled')
       .gte('service_date', monthStart)
       .lte('service_date', monthEnd)
       .limit(500),
