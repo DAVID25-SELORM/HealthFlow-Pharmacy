@@ -12,6 +12,7 @@ import {
   type InsuranceAction,
 } from '../_shared/insuranceBilling.ts'
 import { getClaimBranchScope, isClaimInBranchScope, limitClaimsToBranch } from '../_shared/claimBranchScope.ts'
+import { fetchEveryClaim } from '../_shared/everyClaim.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import {
@@ -2744,12 +2745,6 @@ const getClaims = async (
 ) => {
   const filters = (payload.filters || {}) as Record<string, unknown>
 
-  let query = adminClient
-    .from('claims')
-    .select(CLAIM_SELECT_FIELDS)
-    .eq('organization_id', organizationId)
-    .order('submitted_at', { ascending: false })
-
   const status = normalizeText(filters.status)
   const insuranceProvider = normalizeText(filters.insuranceProvider)
   const searchTerm = normalizeText(filters.searchTerm)
@@ -2757,42 +2752,56 @@ const getClaims = async (
   const branchId = normalizeText(filters.branchId)
   const limit = parsePositiveInteger(filters.limit, 0)
 
-  query = limitClaimsToBranch(query, branchScope)
+  const buildQuery = () => {
+    let query = adminClient
+      .from('claims')
+      .select(CLAIM_SELECT_FIELDS)
+      .eq('organization_id', organizationId)
+      .order('submitted_at', { ascending: false })
+      .order('id', { ascending: false })
 
-  if (claimId) {
-    query = query.eq('id', claimId)
+    query = limitClaimsToBranch(query, branchScope)
+
+    if (claimId) {
+      query = query.eq('id', claimId)
+    }
+
+    if (status) {
+      query = query.eq('claim_status', status)
+    }
+
+    if (insuranceProvider) {
+      query = query.eq('insurance_provider', insuranceProvider)
+    }
+
+    if (branchId) {
+      query = query.eq('branch_id', branchId)
+    }
+
+    if (filters.startDate) {
+      query = query.gte('service_date', String(filters.startDate))
+    }
+
+    if (filters.endDate) {
+      query = query.lte('service_date', String(filters.endDate))
+    }
+
+    return query
   }
 
-  if (status) {
-    query = query.eq('claim_status', status)
-  }
-
-  if (insuranceProvider) {
-    query = query.eq('insurance_provider', insuranceProvider)
-  }
-
-  if (branchId) {
-    query = query.eq('branch_id', branchId)
-  }
-
-  if (filters.startDate) {
-    query = query.gte('service_date', String(filters.startDate))
-  }
-
-  if (filters.endDate) {
-    query = query.lte('service_date', String(filters.endDate))
-  }
-
+  // A short list (recent claims) is one request. Everything else is read in full before it is searched.
+  let data: Record<string, any>[]
   if (limit > 0 && !searchTerm) {
-    query = query.limit(limit)
+    const result = await buildQuery().limit(limit)
+    if (result.error) {
+      throw result.error
+    }
+    data = result.data || []
+  } else {
+    data = await fetchEveryClaim(buildQuery)
   }
 
-  const { data, error } = await query
-  if (error) {
-    throw error
-  }
-
-  const rows = data || []
+  const rows = data
   if (!searchTerm) {
     return rows
   }
@@ -2819,16 +2828,16 @@ const getClaimsStatistics = async (
   organizationId: string,
   branchScope: string | null
 ) => {
-  const { data, error } = await limitClaimsToBranch(
-    adminClient.from('claims').select('claim_status, total_amount').eq('organization_id', organizationId),
-    branchScope
+  const rows: Record<string, any>[] = await fetchEveryClaim(() =>
+    limitClaimsToBranch(
+      adminClient
+        .from('claims')
+        .select('id, claim_status, total_amount')
+        .eq('organization_id', organizationId)
+        .order('id', { ascending: false }),
+      branchScope
+    )
   )
-
-  if (error) {
-    throw error
-  }
-
-  const rows = data || []
 
   return {
     total: rows.length,
