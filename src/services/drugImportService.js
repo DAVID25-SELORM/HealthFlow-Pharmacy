@@ -59,6 +59,14 @@ const validateHeaders = (headers) => {
   return normalizedHeaders
 }
 
+const optionalText = (row, key) => {
+  const value = normalizeText(row[key])
+  return value ? { [key]: value } : {}
+}
+
+const optionalNumber = (row, key, label) =>
+  String(row[key] ?? '').trim() === '' ? {} : { [key]: assertNonNegativeNumber(row[key], label) }
+
 /**
  * Validate and normalize a single drug row
  */
@@ -108,12 +116,13 @@ const validateDrugRow = (row, rowIndex) => {
         expiry_date: expiryDate,
         quantity,
         price,
-        cost_price: row.cost_price ? assertNonNegativeNumber(row.cost_price, 'Cost price') : 0,
-        supplier: normalizeText(row.supplier) || null,
-        category: normalizeText(row.category) || null,
-        description: normalizeText(row.description) || null,
-        reorder_level: row.reorder_level ? assertNonNegativeNumber(row.reorder_level, 'Reorder level') : 10,
-        unit: normalizeText(row.unit) || 'tablet',
+        // Blank optional cells are left out so an existing medicine keeps its value.
+        ...optionalNumber(row, 'cost_price', 'Cost price'),
+        ...optionalText(row, 'supplier'),
+        ...optionalText(row, 'category'),
+        ...optionalText(row, 'description'),
+        ...optionalNumber(row, 'reorder_level', 'Reorder level'),
+        ...optionalText(row, 'unit'),
         status: 'active'
       }
     }
@@ -186,12 +195,16 @@ export const validateImportData = (data) => {
 /**
  * Import drugs to database in batches
  */
-export const importDrugs = async (drugs, batchSize = 50) => {
-  void batchSize
+export const importDrugs = async (drugs, { branchId, quantityMode } = {}) => {
+  if (quantityMode !== 'add' && quantityMode !== 'replace') {
+    throw new Error('Choose whether to add to or replace current stock.')
+  }
 
   return await invokeTierAccess({
     action: 'bulk_import_drugs',
     drugs,
+    quantityMode,
+    ...(branchId ? { branchId } : {}),
   })
 }
 

@@ -184,6 +184,7 @@ const Inventory = () => {
   const [defaultMarkupPercent, setDefaultMarkupPercent] = useState(0)
   const [priceEditedManually, setPriceEditedManually] = useState(false)
   const [importPreview, setImportPreview] = useState(null)
+  const [importQuantityMode, setImportQuantityMode] = useState('')
   const [branches, setBranches] = useState([])
   const [selectedBranchId, setSelectedBranchId] = useState('')
   const [transferDrug, setTransferDrug] = useState(null)
@@ -894,6 +895,7 @@ const Inventory = () => {
       const validation = validateImportData(data)
 
       setImportPreview(validation)
+      setImportQuantityMode('')
       setShowImportModal(true)
     } catch (error) {
       notify(`Error reading file: ${error.message}`, 'error')
@@ -922,7 +924,10 @@ const Inventory = () => {
 
     try {
       setImporting(true)
-      const results = await importDrugs(importPreview.validRows)
+      const results = await importDrugs(importPreview.validRows, {
+        branchId: selectedBranchId,
+        quantityMode: importQuantityMode,
+      })
       const createdCount = Array.isArray(results.created) ? results.created.length : results.successful.length
       const reactivatedCount = Array.isArray(results.reactivated) ? results.reactivated.length : 0
       const updatedCount = Array.isArray(results.updated) ? results.updated.length : 0
@@ -1761,6 +1766,31 @@ const Inventory = () => {
               )}
             </div>
 
+            {importPreview.validCount > 0 && (
+              <fieldset className="import-quantity-mode">
+                <legend>If a medicine is already in stock (same name and batch)</legend>
+                {[
+                  ['add', 'Add to current stock', 'The file is a delivery of new stock.'],
+                  ['replace', 'Replace current stock', 'The file is a count of what is on the shelf.'],
+                ].map(([value, label, help]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="import-quantity-mode"
+                      value={value}
+                      checked={importQuantityMode === value}
+                      onChange={() => setImportQuantityMode(value)}
+                      disabled={importing}
+                    />
+                    <span><strong>{label}</strong> {help}</span>
+                  </label>
+                ))}
+                {branches.some((row) => row.id === selectedBranchId) && (
+                  <p>Importing into: {branches.find((row) => row.id === selectedBranchId).name}</p>
+                )}
+              </fieldset>
+            )}
+
             <div className="form-actions">
               <button 
                 type="button" 
@@ -1774,7 +1804,7 @@ const Inventory = () => {
                 type="button" 
                 className="btn btn-primary" 
                 onClick={handleImport}
-                disabled={importing || importPreview.validCount === 0}
+                disabled={importing || importPreview.validCount === 0 || !importQuantityMode}
               >
                 {importing ? 'Importing...' : `Import ${importPreview.validCount} Drug(s)`}
               </button>

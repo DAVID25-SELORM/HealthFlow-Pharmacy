@@ -19,6 +19,7 @@ import {
 } from '../_shared/defaultMedicationCatalog.ts'
 import { syncDefaultMedicationCatalog } from '../_shared/defaultCatalogSync.ts'
 import {
+  buildImportUpdate,
   getExistingDrugSaveAction,
   hasCatalogChanges,
 } from '../_shared/drugInventory.ts'
@@ -2632,7 +2633,8 @@ const saveDrugForOrganization = async (
   adminClient: ReturnType<typeof createAdminClient>,
   organizationId: string,
   branchId: string | null,
-  drugPayload: Record<string, unknown>
+  drugPayload: Record<string, unknown>,
+  importOptions?: { sourceRow: Record<string, unknown>; quantityMode: unknown }
 ) => {
   const name = assertRequiredText(drugPayload.name, 'Drug name')
   const batchNumber = normalizeText(drugPayload.batch_number) || null
@@ -2640,26 +2642,41 @@ const saveDrugForOrganization = async (
   const action = getExistingDrugSaveAction(existingDrug)
 
   if (action === 'reactivate' || action === 'update_existing') {
-    const { data, error } = await adminClient
-      .from('drugs')
-      .update({
-        ...drugPayload,
-        status: 'active',
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', existingDrug?.id)
-      .eq('organization_id', organizationId)
-      .select()
-      .single()
+    const addingStock = importOptions?.quantityMode === 'add' && action === 'update_existing'
+    let current = existingDrug
 
-    if (error) {
-      throw error
+    // When adding, only write if the stock is still what was read, so a sale made meanwhile is not undone.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      let query = adminClient
+        .from('drugs')
+        .update({
+          ...(importOptions
+            ? buildImportUpdate(drugPayload, importOptions.sourceRow, current || {}, importOptions.quantityMode)
+            : drugPayload),
+          status: 'active',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', existingDrug?.id)
+        .eq('organization_id', organizationId)
+      if (addingStock) query = query.eq('quantity', current?.quantity)
+
+      const { data, error } = await query.select().maybeSingle()
+
+      if (error) {
+        throw error
+      }
+
+      if (data) {
+        return {
+          action,
+          drug: data,
+        }
+      }
+
+      current = await findDrugByIdentity(adminClient, organizationId, branchId, name, batchNumber)
     }
 
-    return {
-      action,
-      drug: data,
-    }
+    throw new Error('The stock changed while it was being saved. Import this row again.')
   }
 
   await assertCanAddDrugs(adminClient, organizationId, branchId, 1)
@@ -3680,14 +3697,17 @@ const bulkImportDrugs = async (
     }
   })
 
-  for (const drug of normalizedRows) {
+  for (const [index, drug] of normalizedRows.entries()) {
     try {
       if (chemicalShop && !isChemicalShopMedicineAllowed(drug)) {
         throw new Error(
           'Chemical Shops can import only medicines explicitly classified as OTC or approved for Chemical Shop sale.'
         )
       }
-      const { action, drug: savedDrug } = await saveDrugForOrganization(adminClient, organizationId, branchId, drug)
+      const { action, drug: savedDrug } = await saveDrugForOrganization(adminClient, organizationId, branchId, drug, {
+        sourceRow: drugs[index] as Record<string, unknown>,
+        quantityMode: payload.quantityMode,
+      })
       results.successful.push(savedDrug)
 
       if (action === 'reactivate') {
