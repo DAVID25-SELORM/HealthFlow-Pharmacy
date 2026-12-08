@@ -64,6 +64,24 @@ const blankAdmin = {
 
 const TENANT_ADMIN_EXPANDED_ORG_KEY = 'healthflow.tenantAdmin.expandedOrgId'
 
+const EDIT_DATE_FIELDS = {
+  trialEndsAt: 'trial_ends_at',
+  subscriptionEndsAt: 'subscription_ends_at',
+  lastPaymentAt: 'last_payment_at',
+  nextPaymentDueAt: 'next_payment_due_at',
+}
+
+// A date box shows only the day. Sending an untouched one back would overwrite the stored
+// time of day, so only the dates the administrator actually changed are sent.
+const changedDates = (form, organization) =>
+  Object.fromEntries(
+    Object.entries(EDIT_DATE_FIELDS).map(([field, column]) => {
+      const shown = organization?.[column] ? organization[column].split('T')[0] : ''
+      if (form[field] === shown) return [field, undefined]
+      return [field, form[field] ? new Date(form[field]).toISOString() : null]
+    })
+  )
+
 const formatPlanCode = (value) => {
   const normalized = String(value || 'starter')
   if (normalized === 'professional') return 'Professional'
@@ -359,10 +377,7 @@ const TenantAdmin = () => {
     try {
       const updatedOrganization = await updateOrganizationDetails(editOrg.id, {
         ...editForm,
-        trialEndsAt: editForm.trialEndsAt ? new Date(editForm.trialEndsAt).toISOString() : null,
-        subscriptionEndsAt: editForm.subscriptionEndsAt ? new Date(editForm.subscriptionEndsAt).toISOString() : null,
-        lastPaymentAt: editForm.lastPaymentAt ? new Date(editForm.lastPaymentAt).toISOString() : null,
-        nextPaymentDueAt: editForm.nextPaymentDueAt ? new Date(editForm.nextPaymentDueAt).toISOString() : null,
+        ...changedDates(editForm, editOrg),
       })
       if (
         Boolean(updatedOrganization?.can_use_claims) !== Boolean(editForm.canUseClaims) ||
