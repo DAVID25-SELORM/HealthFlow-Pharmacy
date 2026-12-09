@@ -116,6 +116,8 @@ const InsuranceBilling = () => {
 
   const [toBill, setToBill] = useState([])
   const [bills, setBills] = useState([])
+  const [billLimit, setBillLimit] = useState(300)
+  const [hasMoreBills, setHasMoreBills] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -139,13 +141,14 @@ const InsuranceBilling = () => {
     email: organization?.email || '',
   }
 
-  const load = async () => {
+  const load = async (limit = billLimit) => {
     setLoading(true)
     setError('')
     try {
-      const workspace = await getInsuranceBillingWorkspace()
+      const workspace = await getInsuranceBillingWorkspace({ billLimit: limit })
       setToBill(workspace.toBill)
       setBills(workspace.bills)
+      setHasMoreBills(workspace.hasMoreBills)
       setSelectedClaimIds((current) => new Set([...current].filter((id) => workspace.toBill.some((claim) => claim.id === id))))
     } catch (loadError) {
       setError(loadError.message || 'Unable to load insurance billing.')
@@ -425,6 +428,23 @@ const InsuranceBilling = () => {
           emptyText={tab === 'drafts' ? 'No bills waiting to be submitted. Prepare one from "To bill".' : 'No bills have been submitted yet.'}
           onOpen={openBill}
         />
+      )}
+      {tab !== 'to-bill' && hasMoreBills && (
+        <div className="insurance-more">
+          <p>Showing the newest {bills.length} bills. Older bills are not shown yet.</p>
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={loading}
+            onClick={() => {
+              const next = billLimit + 300
+              setBillLimit(next)
+              void load(next)
+            }}
+          >
+            Show older bills
+          </button>
+        </div>
       )}
 
       {prepare && (

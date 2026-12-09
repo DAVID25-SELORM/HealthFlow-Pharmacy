@@ -166,7 +166,11 @@ export const correctBillingClaim = async (claim, changes) => {
 export const getInsuranceBillingWorkspace = async (filters = {}) => {
   requireInternet('Insurance billing')
   const response = await invokeTierAccess({ action: 'get_insurance_billing_workspace', filters })
-  return { toBill: response?.toBill || [], bills: response?.bills || [] }
+  return {
+    toBill: response?.toBill || [],
+    bills: response?.bills || [],
+    hasMoreBills: Boolean(response?.hasMoreBills),
+  }
 }
 
 const billingStep = async (action, payload, audit) => {
