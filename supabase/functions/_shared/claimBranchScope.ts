@@ -39,3 +39,12 @@ export const limitClaimsToBranch = <T extends { or: (filters: string) => T }>(qu
 
 export const isClaimInBranchScope = (claim: Row, scope: string | null) =>
   !scope || !claim.branch_id || claim.branch_id === scope
+
+// BRANCH-007: an insurance bill is visible to a limited user when it belongs to their branch, or to no branch and
+// holds nothing of another branch. A bill for the whole pharmacy that mixes branches stays with administrators.
+export const isBillInBranchScope = (bill: Row, scope: string | null) => {
+  if (!scope) return true
+  if (bill.branch_id && bill.branch_id !== scope) return false
+  const claims = Array.isArray(bill.claims) ? (bill.claims as Row[]) : []
+  return claims.every((claim) => isClaimInBranchScope(claim, scope))
+}
