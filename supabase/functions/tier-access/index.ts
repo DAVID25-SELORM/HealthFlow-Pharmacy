@@ -8,6 +8,7 @@ import {
   assertClaimDecidable,
   assertClaimEditable,
   handleInsuranceAction,
+  INSURANCE_BILLING_ACTIONS,
   isInsuranceAction,
   type InsuranceAction,
 } from '../_shared/insuranceBilling.ts'
@@ -6687,12 +6688,22 @@ Deno.serve(async (request) => {
 
     if (isInsuranceAction(action)) {
       await requireTierFeature(adminClient, organizationId, 'claims')
+      // BRANCH-007: bills and the visits on them follow the same branch limit as the claims list.
+      const billingBranchScope = INSURANCE_BILLING_ACTIONS.includes(action)
+        ? await getClaimBranchScope(
+            adminClient,
+            organizationId,
+            requesterProfile.branch_id,
+            requesterHasAnyRole(requesterProfile, ['admin', 'super_admin'])
+          )
+        : null
       return json(await handleInsuranceAction(action, {
         client: adminClient,
         requesterId: requesterProfile.id,
         organizationId,
         payload,
         requireClaimsAccess: (message: string) => requireClaimsAccess(requesterProfile, message),
+        branchScope: billingBranchScope,
       }))
     }
 

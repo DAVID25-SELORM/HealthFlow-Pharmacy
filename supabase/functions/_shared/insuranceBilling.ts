@@ -2,6 +2,7 @@
 // insurer response -> payment). Every write that changes more than one row goes through a service-only SQL function
 // (see 20261205090000_private_insurance_billing.sql) so it happens completely or not at all.
 
+import { isBillInBranchScope, limitClaimsToBranch } from './claimBranchScope.ts'
 import { fetchEveryClaim } from './everyClaim.ts'
 
 export const INSURANCE_ACTIONS = [
@@ -22,6 +23,19 @@ export const INSURANCE_ACTIONS = [
 
 export type InsuranceAction = (typeof INSURANCE_ACTIONS)[number]
 
+// The actions that work on private insurance bills and the visits on them, which a branch-limited user may only do for
+// their own branch. Reading or setting up insurers is not branch work.
+export const INSURANCE_BILLING_ACTIONS: readonly string[] = [
+  'get_insurance_billing_workspace',
+  'create_insurance_bill',
+  'add_claims_to_insurance_bill',
+  'remove_claim_from_insurance_bill',
+  'delete_insurance_bill',
+  'submit_insurance_bill',
+  'record_insurance_bill_response',
+  'record_insurance_bill_payment',
+]
+
 export const isInsuranceAction = (action: string): action is InsuranceAction =>
   (INSURANCE_ACTIONS as readonly string[]).includes(action)
 
@@ -38,6 +52,8 @@ export type InsuranceContext = {
   organizationId: string
   payload: Record<string, unknown>
   requireClaimsAccess: (message: string) => void
+  /** BRANCH-007: the branch a limited user is held to, or null/undefined for everyone else. */
+  branchScope?: string | null
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : value == null ? '' : String(value).trim())
@@ -227,6 +243,37 @@ const getPatientVisits = async (ctx: InsuranceContext) => {
   return { visitDays }
 }
 
+const limitBillsToBranch = <T extends { or: (filters: string) => T }>(query: T, scope: string | null): T =>
+  scope ? query.or(`branch_id.is.null,branch_id.eq.${scope}`) : query
+
+const ownBranchMessage = 'That belongs to another branch.'
+
+// A limited user may only work on a bill that is visible to them.
+const assertBillInScope = async (ctx: InsuranceContext, billId: string) => {
+  const scope = ctx.branchScope ?? null
+  if (!scope) return
+  const result = await ctx.client.from('insurance_bills')
+    .select('id, branch_id, claims (id, branch_id)')
+    .eq('organization_id', ctx.organizationId)
+    .eq('id', billId)
+    .maybeSingle()
+  const bill = unwrap<Record<string, unknown> | null>(result, 'Unable to check the bill.')
+  if (!bill) throw new Error('Bill not found.')
+  if (!isBillInBranchScope(bill, scope)) throw new Error(ownBranchMessage)
+}
+
+// A limited user may only put their own branch's visits (or visits with no branch) on a bill.
+const assertClaimsInScope = async (ctx: InsuranceContext, claimIds: string[]) => {
+  const scope = ctx.branchScope ?? null
+  if (!scope || claimIds.length === 0) return
+  const result = await ctx.client.from('claims')
+    .select('id, branch_id')
+    .eq('organization_id', ctx.organizationId)
+    .in('id', claimIds)
+  const rows = unwrap<Record<string, unknown>[]>(result, 'Unable to check the visits.') || []
+  if (rows.some((row) => row.branch_id && row.branch_id !== scope)) throw new Error(ownBranchMessage)
+}
+
 const getWorkspace = async (ctx: InsuranceContext) => {
   const filters = (ctx.payload.filters || {}) as Record<string, unknown>
   const startDate = optionalDate(filters.startDate, 'Start date')
@@ -243,7 +290,7 @@ const getWorkspace = async (ctx: InsuranceContext) => {
     if (startDate) query = query.gte('service_date', startDate)
     if (endDate) query = query.lte('service_date', endDate)
     if (insurer) query = query.ilike('insurance_provider', insurer)
-    return query
+    return limitClaimsToBranch(query, ctx.branchScope ?? null)
   }
 
   // Every waiting visit: "bill all" takes them all, so the screen must show them all.
@@ -251,15 +298,18 @@ const getWorkspace = async (ctx: InsuranceContext) => {
     fetchEveryClaim(buildToBill).catch((error) => {
       throw new Error(error?.message || 'Unable to load visits waiting to be billed.')
     }),
-    ctx.client.from('insurance_bills').select(BILL_SELECT)
-      .eq('organization_id', ctx.organizationId)
-      .order('created_at', { ascending: false })
-      .limit(300),
+    limitBillsToBranch(
+      ctx.client.from('insurance_bills').select(BILL_SELECT)
+        .eq('organization_id', ctx.organizationId)
+        .order('created_at', { ascending: false }),
+      ctx.branchScope ?? null
+    ).limit(300),
   ])
 
+  const bills = unwrap<Record<string, unknown>[]>(billsResult, 'Unable to load insurance bills.') || []
   return {
     toBill,
-    bills: unwrap<unknown[]>(billsResult, 'Unable to load insurance bills.') || [],
+    bills: bills.filter((bill) => isBillInBranchScope(bill, ctx.branchScope ?? null)),
   }
 }
 
@@ -270,6 +320,32 @@ const createBill = async (ctx: InsuranceContext) => {
   const claimIds = idList(ctx.payload.claimIds, 'Visit')
   if (claimIds && claimIds.length === 0) throw new Error('Choose at least one visit to bill.')
   const branchId = text(ctx.payload.branchId)
+  const scope = ctx.branchScope ?? null
+  if (scope) {
+    // BRANCH-007: bill exactly the visits this user may see, and never another branch's.
+    if (branchId && branchId !== scope) throw new Error('You can only bill your own branch.')
+    const provider = requireText(ctx.payload.insuranceProvider, 'Insurer')
+    let query = ctx.client.from('claims').select('id')
+      .eq('organization_id', ctx.organizationId)
+      .eq('billing_stage', 'to_bill')
+      .ilike('insurance_provider', escapeLike(provider))
+      .gte('service_date', startDate)
+      .lte('service_date', endDate)
+    query = limitClaimsToBranch(query, scope)
+    if (claimIds) query = query.in('id', claimIds)
+    const rows = unwrap<{ id: string }[]>(await query, 'Unable to find the visits to bill.') || []
+    if (claimIds && rows.length !== claimIds.length) {
+      throw new Error('Some selected visits are not available to bill. Refresh and try again.')
+    }
+    return await rpc(ctx, 'create_insurance_bill', {
+      p_provider: provider,
+      p_period_start: startDate,
+      p_period_end: endDate,
+      p_claim_ids: rows.map((row) => row.id),
+      p_branch: null,
+      p_notes: text(ctx.payload.notes) || null,
+    })
+  }
   return await rpc(ctx, 'create_insurance_bill', {
     p_provider: requireText(ctx.payload.insuranceProvider, 'Insurer'),
     p_period_start: startDate,
@@ -322,16 +398,21 @@ export const handleInsuranceAction = async (action: InsuranceAction, ctx: Insura
     case 'add_claims_to_insurance_bill': {
       const claimIds = idList(ctx.payload.claimIds, 'Visit')
       if (!claimIds?.length) throw new Error('Choose the visits to add.')
+      await assertBillInScope(ctx, requireId(ctx.payload.billId, 'Bill'))
+      await assertClaimsInScope(ctx, claimIds)
       return await rpc(ctx, 'add_claims_to_insurance_bill', { p_bill: requireId(ctx.payload.billId, 'Bill'), p_claim_ids: claimIds })
     }
     case 'remove_claim_from_insurance_bill':
+      await assertBillInScope(ctx, requireId(ctx.payload.billId, 'Bill'))
       return await rpc(ctx, 'remove_claim_from_insurance_bill', {
         p_bill: requireId(ctx.payload.billId, 'Bill'),
         p_claim: requireId(ctx.payload.claimId, 'Visit'),
       })
     case 'delete_insurance_bill':
+      await assertBillInScope(ctx, requireId(ctx.payload.billId, 'Bill'))
       return await rpc(ctx, 'delete_insurance_bill', { p_bill: requireId(ctx.payload.billId, 'Bill') })
     case 'submit_insurance_bill': {
+      await assertBillInScope(ctx, requireId(ctx.payload.billId, 'Bill'))
       const method = text(ctx.payload.method)
       if (!SUBMISSION_METHODS.has(method)) throw new Error('Choose how the bill was sent to the insurer.')
       return await rpc(ctx, 'submit_insurance_bill', {
@@ -342,11 +423,13 @@ export const handleInsuranceAction = async (action: InsuranceAction, ctx: Insura
       })
     }
     case 'record_insurance_bill_response':
+      await assertBillInScope(ctx, requireId(ctx.payload.billId, 'Bill'))
       return await rpc(ctx, 'record_insurance_bill_response', {
         p_bill: requireId(ctx.payload.billId, 'Bill'),
         p_responses: normalizeResponses(ctx.payload.responses),
       })
     case 'record_insurance_bill_payment': {
+      await assertBillInScope(ctx, requireId(ctx.payload.billId, 'Bill'))
       const method = text(ctx.payload.method) || 'bank_transfer'
       if (!PAYMENT_METHODS.has(method)) throw new Error('Choose how the insurer paid.')
       return await rpc(ctx, 'record_insurance_bill_payment', {
