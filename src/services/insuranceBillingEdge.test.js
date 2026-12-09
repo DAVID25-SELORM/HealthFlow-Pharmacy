@@ -65,7 +65,7 @@ describe('insurance billing server actions', () => {
   })
 
   // A claims table behind a service that returns at most 1,000 rows per request.
-  const workspaceContext = (waiting, { failFrom = Infinity } = {}) => {
+  const workspaceContext = (waiting, { failFrom = Infinity, bills = [] } = {}) => {
     const { ctx } = makeContext()
     const calls = []
     ctx.client.from = (table) => {
@@ -78,7 +78,10 @@ describe('insurance billing server actions', () => {
         if (from >= failFrom) return { data: null, error: { message: 'second page failed' } }
         return { data: waiting.slice(from, Math.min(to + 1, from + 1000)), error: null }
       }
-      query.limit = async () => ({ data: [], error: null })
+      query.limit = async (count) => {
+        calls.push([table, 'limit', count])
+        return { data: bills.slice(0, count), error: null }
+      }
       return query
     }
     return { ctx, calls }
@@ -92,6 +95,39 @@ describe('insurance billing server actions', () => {
     expect(calls.filter(([, method]) => method === 'range').map(([, , from]) => from)).toEqual([0, 1000, 2000])
     expect(calls.filter(([table, method, column]) => table === 'claims' && method === 'eq' && column === 'organization_id')).toHaveLength(3)
     expect(calls).toContainEqual(['claims', 'order', 'id', { ascending: true }])
+  })
+
+  const billRows = (count) => Array.from({ length: count }, (_, index) => ({ id: `bill-${index}`, branch_id: null, claims: [] }))
+
+  it('shows the newest 300 bills and says when older ones exist', async () => {
+    const { ctx, calls } = workspaceContext([], { bills: billRows(450) })
+    const result = await handleInsuranceAction('get_insurance_billing_workspace', ctx)
+    expect(calls).toContainEqual(['insurance_bills', 'limit', 301])
+    expect(result.bills).toHaveLength(300)
+    expect(result.hasMoreBills).toBe(true)
+    expect(result.billLimit).toBe(300)
+  })
+
+  it('does not claim older bills exist when every bill fits', async () => {
+    const { ctx } = workspaceContext([], { bills: billRows(300) })
+    const result = await handleInsuranceAction('get_insurance_billing_workspace', ctx)
+    expect(result.bills).toHaveLength(300)
+    expect(result.hasMoreBills).toBe(false)
+  })
+
+  it('shows more bills when asked, up to a ceiling', async () => {
+    const asked = async (billLimit) => {
+      const { ctx, calls } = workspaceContext([], { bills: billRows(5000) })
+      ctx.payload = { filters: { billLimit } }
+      const result = await handleInsuranceAction('get_insurance_billing_workspace', ctx)
+      return { result, limit: calls.find(([table, method]) => table === 'insurance_bills' && method === 'limit')[2] }
+    }
+    const more = await asked(600)
+    expect(more.limit).toBe(601)
+    expect(more.result.bills).toHaveLength(600)
+    expect((await asked(99999)).limit).toBe(3001)
+    expect((await asked('junk')).limit).toBe(301)
+    expect((await asked(10)).limit).toBe(301)
   })
 
   it('fails the billing list rather than showing part of it', async () => {

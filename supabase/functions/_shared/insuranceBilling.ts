@@ -274,8 +274,18 @@ const assertClaimsInScope = async (ctx: InsuranceContext, claimIds: string[]) =>
   if (rows.some((row) => row.branch_id && row.branch_id !== scope)) throw new Error(ownBranchMessage)
 }
 
+// The bill list starts with the newest 300 and the screen can ask for 300 more at a time, up to 3,000.
+const BILL_PAGE = 300
+const BILL_MAX = 3000
+const billLimitFrom = (value: unknown) => {
+  const asked = Math.floor(Number(value))
+  if (!Number.isFinite(asked) || asked < BILL_PAGE) return BILL_PAGE
+  return Math.min(asked, BILL_MAX)
+}
+
 const getWorkspace = async (ctx: InsuranceContext) => {
   const filters = (ctx.payload.filters || {}) as Record<string, unknown>
+  const billLimit = billLimitFrom(filters.billLimit)
   const startDate = optionalDate(filters.startDate, 'Start date')
   const endDate = optionalDate(filters.endDate, 'End date')
   const insurer = text(filters.insuranceProvider)
@@ -303,13 +313,17 @@ const getWorkspace = async (ctx: InsuranceContext) => {
         .eq('organization_id', ctx.organizationId)
         .order('created_at', { ascending: false }),
       ctx.branchScope ?? null
-    ).limit(300),
+    ).limit(billLimit + 1),
   ])
 
-  const bills = unwrap<Record<string, unknown>[]>(billsResult, 'Unable to load insurance bills.') || []
+  // One extra row is asked for only to know whether older bills exist.
+  const found = unwrap<Record<string, unknown>[]>(billsResult, 'Unable to load insurance bills.') || []
+  const hasMoreBills = found.length > billLimit
   return {
     toBill,
-    bills: bills.filter((bill) => isBillInBranchScope(bill, ctx.branchScope ?? null)),
+    bills: found.slice(0, billLimit).filter((bill) => isBillInBranchScope(bill, ctx.branchScope ?? null)),
+    hasMoreBills,
+    billLimit,
   }
 }
 

@@ -114,6 +114,23 @@ describe('Insurance Billing', () => {
     expect(mocks.notify).toHaveBeenCalledWith('Payment recorded. Bill INS-202611-0009 is fully settled.', 'success')
   })
 
+  it('offers older bills when there are more than are shown', async () => {
+    const bill = { id: 'bill-1', bill_number: 'INS-202611-0001', status: 'draft', insurance_provider: 'GLICO Healthcare', claims: [] }
+    mocks.getInsuranceBillingWorkspace.mockResolvedValue({ toBill: [], bills: [bill], hasMoreBills: true })
+
+    renderPage('/insurance-billing?tab=drafts')
+    fireEvent.click(await screen.findByRole('button', { name: 'Show older bills' }))
+
+    await waitFor(() => expect(mocks.getInsuranceBillingWorkspace).toHaveBeenLastCalledWith({ billLimit: 600 }))
+  })
+
+  it('hides the older-bills button when nothing is hidden', async () => {
+    mocks.getInsuranceBillingWorkspace.mockResolvedValue({ toBill: [], bills: [], hasMoreBills: false })
+    renderPage('/insurance-billing?tab=drafts')
+    await screen.findByText(/No bills waiting to be submitted/)
+    expect(screen.queryByRole('button', { name: 'Show older bills' })).toBeNull()
+  })
+
   it('explains when billing cannot load', async () => {
     mocks.getInsuranceBillingWorkspace.mockRejectedValue(new Error('Insurance billing needs an internet connection.'))
     renderPage()
