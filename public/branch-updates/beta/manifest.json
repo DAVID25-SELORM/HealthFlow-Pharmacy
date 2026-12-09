@@ -1,9 +1,9 @@
 {
-  "version": "1.5.26",
-  "releaseNotes": "Shifts, cash movements and stock changes now work with no internet.",
+  "version": "1.5.27",
+  "releaseNotes": "Latest fixes: insurance, refunds, reports and shift cash.",
   "channel": "stable",
-  "sha256": "8f82ea6b5ed3fbea187411c81313f23d98967ed30f01983ec55a968bb45f5a1f",
-  "publishedAt": "2026-12-07T06:23:00.3722578Z",
-  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.26.zip",
-  "signature": "kQK1IW7dhNX7KC37gwq3ZK4cUz9Npe6KPRpyJH6tZsy+X+9bMEjiMfApvEMnWhUpoRn1j5TIH4VGf/8YSynWAA=="
+  "sha256": "6daf32ee0493cd67c5a53a19a981c95df25f1bae196a8954e4b721d0e280659d",
+  "publishedAt": "2026-12-09T20:36:35.5021871Z",
+  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.27.zip",
+  "signature": "if8ISjn8T4O389uZn4rZ5SZ073gv/UgTVpz7Br09WYK+mvYmsxwqfKuFnLmNKZVGFawr3AVZlWM5KAniQETFBA=="
 }
