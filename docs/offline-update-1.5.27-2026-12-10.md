@@ -17,3 +17,6 @@ The owner built and signed 1.5.27; all release checks passed. It is on the **bet
 
 ## Rollback
 Before release, revert the change. After release, installed PCs restore the previous version themselves if the update fails its health check.
+
+## Release to everyone
+The beta manifest was copied to the stable feed with `promote-update-feed.ps1` (all checks passed). Merge only after the one-PC test above has passed. Installing still needs an administrator click unless a PC has auto-install switched on. To stop offering it, revert this change; PCs that already installed it stay on 1.5.27.
