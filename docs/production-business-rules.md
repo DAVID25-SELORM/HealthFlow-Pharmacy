@@ -50,6 +50,7 @@ Version: 2026-08 baseline. These IDs are stable and must be cited by changes tha
 | BRANCH-006 | A branch holding stock, or with a stock transfer on the way, cannot be deactivated. | `20261209090000_block_deactivating_branch_in_use.sql` | Block (database) | `branchDeactivationSql.test.js` |
 | MODULE-001 | Without the Purchases or Accounting tick, a facility's staff cannot add purchases or expenses or open a cashbook day. | `20261209092000_enforce_module_ticks.sql` | Block (database) | `moduleTickSql.test.js` |
 | CASHBOOK-001 | Cash from a completed sale, including a patient's cash portion of an insurance or NHIS sale, is added to the branch's open cashbook day whoever sold it, and a cash refund is taken out of the day it is paid. One line per sale and per refund. A cashbook problem never stops a sale. | `20261210090000_cashbook_posts_cash_sales.sql`, `salesService` | Calculation (database triggers) | `cashbookPostingSql.test.js` |
+| SHIFT-001 | The patient's cash portion of an insurance or NHIS sale is added to the shift drawer once, by the database. The app does not add it again. | `20260926100000_record_cash_topup_in_shift_drawer.sql`, `salesService` | Calculation | `cashTopUpDrawerSql.test.js`, `salesService.test.js` |
 | AUDIT-001 | Security and critical claim actions retain actor, organization, action, and result evidence without exposing secrets or clinical payloads in logs. | Audit service and RPCs | Non-blocking where documented | `auditService.test.js` |
 
 ## Change Rule

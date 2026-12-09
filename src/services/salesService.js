@@ -4,7 +4,6 @@ import { assertNonNegativeNumber, toNumber } from '../utils/validation'
 import { tryLogAuditEvent } from './auditService'
 import { getBranchUserIds } from './branchService'
 import { branchSalesFilter } from '../utils/branchSales'
-import { addShiftMovement } from './shiftService'
 import { mayRefundSales } from '../utils/refundPermission'
 
 /**
@@ -101,45 +100,6 @@ const buildValidatedSaleTotals = (saleData) => {
   }
 }
 
-const syncInsuranceCashTopUpToShift = async ({
-  shiftId,
-  organizationId,
-  branchId,
-  saleId,
-  saleNumber,
-  topUpPaymentMethod,
-  soldBy,
-  topUpAmount,
-}) => {
-  if (
-    topUpPaymentMethod !== 'cash' ||
-    !shiftId ||
-    !organizationId ||
-    !branchId ||
-    !soldBy ||
-    Number(topUpAmount) <= 0
-  ) {
-    return
-  }
-
-  try {
-    await addShiftMovement({
-      shiftId,
-      organizationId,
-      branchId,
-      movementType: 'sale_cash',
-      sourceType: 'sale',
-      sourceId: saleId,
-      amount: topUpAmount,
-      direction: 'in',
-      description: `Insurance cash top-up ${saleNumber}`,
-      createdBy: soldBy,
-    })
-  } catch (shiftError) {
-    console.warn('Unable to sync insurance cash top-up to shift:', shiftError)
-  }
-}
-
 // Create new sale
 export const createSale = async (saleData) => {
   try {
@@ -223,17 +183,7 @@ export const createSale = async (saleData) => {
     })
 
     if (paymentStatus === 'completed') {
-      // CASHBOOK-001: the database posts the sale's cash to the cashbook itself.
-      await syncInsuranceCashTopUpToShift({
-        shiftId: saleData.shiftId,
-        organizationId: saleData.organizationId,
-        branchId: saleData.branchId,
-        saleId: txPayload.sale_id,
-        saleNumber: txPayload.sale_number,
-        topUpPaymentMethod: insuranceTopUpPaymentMethod,
-        soldBy: saleData.soldBy,
-        topUpAmount: insuranceTopUpAmount,
-      })
+      // CASHBOOK-001 / SHIFT-001: the database posts the sale's cash to the cashbook and the shift drawer itself.
     }
 
     return {
