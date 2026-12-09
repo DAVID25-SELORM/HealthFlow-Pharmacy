@@ -4,7 +4,6 @@ const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   getUserBranchIdsByUserIds: vi.fn(),
   getBranchUserIds: vi.fn(async () => []),
-  recordCashbookMovementIfSessionOpen: vi.fn(),
   addShiftMovement: vi.fn(),
   rpc: vi.fn(),
   tryLogAuditEvent: vi.fn(),
@@ -26,10 +25,6 @@ vi.mock('./branchService', () => ({
   getBranchUserIds: mocks.getBranchUserIds,
 }))
 
-vi.mock('./cashbookService', () => ({
-  recordCashbookMovementIfSessionOpen: mocks.recordCashbookMovementIfSessionOpen,
-}))
-
 vi.mock('./shiftService', () => ({
   addShiftMovement: mocks.addShiftMovement,
 }))
@@ -44,7 +39,6 @@ describe('salesService.createSale', () => {
     vi.clearAllMocks()
     mocks.tryLogAuditEvent.mockResolvedValue(undefined)
     mocks.getUserBranchIdsByUserIds.mockResolvedValue({})
-    mocks.recordCashbookMovementIfSessionOpen.mockResolvedValue(undefined)
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -138,7 +132,7 @@ describe('salesService.createSale', () => {
     expect(mocks.tryLogAuditEvent).not.toHaveBeenCalled()
   })
 
-  it('syncs cash patient top-ups from insurance sales to shift and cashbook', async () => {
+  it('syncs cash patient top-ups from insurance sales to the shift', async () => {
     mocks.rpc.mockResolvedValue({
       data: {
         sale_id: 'sale-ins-1',
@@ -179,17 +173,6 @@ describe('salesService.createSale', () => {
         insurance_top_up_payment_method: 'cash',
       }),
     })
-    expect(mocks.recordCashbookMovementIfSessionOpen).toHaveBeenCalledWith(
-      expect.objectContaining({
-        branchId: 'branch-1',
-        entryType: 'sale_cash',
-        sourceType: 'sale',
-        sourceId: 'sale-ins-1',
-        amount: 30,
-        direction: 'in',
-        description: 'Insurance cash top-up SAL-000555',
-      })
-    )
     expect(mocks.addShiftMovement).toHaveBeenCalledWith(
       expect.objectContaining({
         shiftId: 'shift-1',
@@ -210,7 +193,6 @@ describe('salesService.refundSale', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.tryLogAuditEvent.mockResolvedValue(undefined)
-    mocks.recordCashbookMovementIfSessionOpen.mockResolvedValue(undefined)
   })
 
   it('rejects refunds for staff without refund permission', async () => {
@@ -276,37 +258,16 @@ describe('salesService.refundSale', () => {
     })
   })
 
-  it('syncs cash refunds to the cashbook when the refund RPC returns a cash amount', async () => {
+  it('leaves the cashbook to the database when cash is refunded (CASHBOOK-001)', async () => {
     mocks.rpc.mockResolvedValue({
-      data: {
-        sale_id: 'sale-3',
-        sale_number: 'SAL-000323',
-        payment_status: 'refunded',
-        branch_id: 'branch-1',
-        refund_cash_amount: 45,
-        refunded_by: 'user-1',
-      },
+      data: { sale_id: 'sale-3', branch_id: 'branch-1', refund_cash_amount: 45 },
       error: null,
     })
 
-    await refundSale({
-      saleId: 'sale-3',
-      reason: 'Returned item',
-      role: 'admin',
-    })
+    await refundSale({ saleId: 'sale-3', reason: 'Returned item', role: 'admin' })
 
-    expect(mocks.recordCashbookMovementIfSessionOpen).toHaveBeenCalledWith(
-      expect.objectContaining({
-        branchId: 'branch-1',
-        entryType: 'refund_cash',
-        sourceType: 'refund',
-        sourceId: 'sale-3',
-        amount: 45,
-        direction: 'out',
-        description: 'Cash refund SAL-000323',
-        createdBy: 'user-1',
-      })
-    )
+    expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(['refund_sale_transaction'])
+    expect(mocks.from).not.toHaveBeenCalled()
   })
 })
 

@@ -2,9 +2,8 @@ import { supabase } from '../lib/supabase'
 import { addSaleInstructions, saveSaleInstructions } from './saleInstructionsService'
 import { assertNonNegativeNumber, toNumber } from '../utils/validation'
 import { tryLogAuditEvent } from './auditService'
-import { getUserBranchIdsByUserIds, getBranchUserIds } from './branchService'
+import { getBranchUserIds } from './branchService'
 import { branchSalesFilter } from '../utils/branchSales'
-import { recordCashbookMovementIfSessionOpen } from './cashbookService'
 import { addShiftMovement } from './shiftService'
 import { mayRefundSales } from '../utils/refundPermission'
 
@@ -99,85 +98,6 @@ const buildValidatedSaleTotals = (saleData) => {
     amountPaid,
     change,
     paymentMethod,
-  }
-}
-
-const resolveSaleBranchId = async (branchId, soldBy) => {
-  if (branchId) {
-    return branchId
-  }
-
-  if (!soldBy) {
-    return null
-  }
-
-  const branchMap = await getUserBranchIdsByUserIds([soldBy])
-  return branchMap[soldBy] || null
-}
-
-const syncCashSaleToCashbook = async ({
-  saleId,
-  saleNumber,
-  paymentMethod,
-  soldBy,
-  branchId: saleBranchId,
-  netAmount,
-}) => {
-  if (paymentMethod !== 'cash' || !soldBy || Number(netAmount) <= 0) {
-    return
-  }
-
-  const branchId = await resolveSaleBranchId(saleBranchId, soldBy)
-  if (!branchId) {
-    return
-  }
-
-  try {
-    await recordCashbookMovementIfSessionOpen({
-      branchId,
-      entryType: 'sale_cash',
-      sourceType: 'sale',
-      sourceId: saleId,
-      amount: netAmount,
-      direction: 'in',
-      description: `Cash sale ${saleNumber}`,
-      createdBy: soldBy,
-    })
-  } catch (cashbookError) {
-    console.warn('Unable to sync cash sale to cashbook:', cashbookError)
-  }
-}
-
-const syncInsuranceCashTopUpToCashbook = async ({
-  saleId,
-  saleNumber,
-  topUpPaymentMethod,
-  soldBy,
-  branchId: saleBranchId,
-  topUpAmount,
-}) => {
-  if (topUpPaymentMethod !== 'cash' || !soldBy || Number(topUpAmount) <= 0) {
-    return
-  }
-
-  const branchId = await resolveSaleBranchId(saleBranchId, soldBy)
-  if (!branchId) {
-    return
-  }
-
-  try {
-    await recordCashbookMovementIfSessionOpen({
-      branchId,
-      entryType: 'sale_cash',
-      sourceType: 'sale',
-      sourceId: saleId,
-      amount: topUpAmount,
-      direction: 'in',
-      description: `Insurance cash top-up ${saleNumber}`,
-      createdBy: soldBy,
-    })
-  } catch (cashbookError) {
-    console.warn('Unable to sync insurance cash top-up to cashbook:', cashbookError)
   }
 }
 
@@ -303,24 +223,7 @@ export const createSale = async (saleData) => {
     })
 
     if (paymentStatus === 'completed') {
-      await syncCashSaleToCashbook({
-        saleId: txPayload.sale_id,
-        saleNumber: txPayload.sale_number,
-        paymentMethod: totals.paymentMethod,
-        soldBy: saleData.soldBy,
-        branchId: saleData.branchId || txPayload.branch_id,
-        netAmount: totals.netAmount,
-      })
-
-      await syncInsuranceCashTopUpToCashbook({
-        saleId: txPayload.sale_id,
-        saleNumber: txPayload.sale_number,
-        topUpPaymentMethod: insuranceTopUpPaymentMethod,
-        soldBy: saleData.soldBy,
-        branchId: saleData.branchId || txPayload.branch_id,
-        topUpAmount: insuranceTopUpAmount,
-      })
-
+      // CASHBOOK-001: the database posts the sale's cash to the cashbook itself.
       await syncInsuranceCashTopUpToShift({
         shiftId: saleData.shiftId,
         organizationId: saleData.organizationId,
@@ -375,24 +278,6 @@ export const refundSale = async ({ saleId, reason, role, canRefund = false }) =>
       reason: reason || null,
     },
   })
-
-  const cashRefundAmount = Number(data?.refund_cash_amount || 0)
-  if (cashRefundAmount > 0 && data?.branch_id) {
-    try {
-      await recordCashbookMovementIfSessionOpen({
-        branchId: data.branch_id,
-        entryType: 'refund_cash',
-        sourceType: 'refund',
-        sourceId: data?.sale_id || saleId,
-        amount: cashRefundAmount,
-        direction: 'out',
-        description: `Cash refund ${data?.sale_number || ''}`.trim(),
-        createdBy: data?.refunded_by || null,
-      })
-    } catch (cashbookError) {
-      console.warn('Unable to sync cash refund to cashbook:', cashbookError)
-    }
-  }
 
   return data
 }
