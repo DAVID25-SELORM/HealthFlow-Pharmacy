@@ -585,6 +585,26 @@ export const createLocalSale = db.transaction((saleData) => {
     }
   }
 
+  // SHIFT-001: the patient's cash portion of an insurance sale goes into the drawer once. The website no longer adds
+  // it, and the cloud adds its own entry when the sale syncs, so this one is only kept here (never sent as a movement).
+  if (paymentStatus === 'completed' && paymentMethod !== 'cash' && insuranceTopUpPaymentMethod === 'cash' && insuranceTopUpAmount > 0) {
+    const sessionRow = getOpenPosSessionRow(shiftId)
+    if (sessionRow) {
+      recordPosCashMovement({
+        session: sessionRow,
+        movementType: 'sale_cash',
+        sourceType: 'sale',
+        sourceId: saleId,
+        amount: insuranceTopUpAmount,
+        direction: 'in',
+        description: `Cash top-up, sale ${saleNumber}`,
+        createdBy: soldBy,
+        createdAt,
+        derivedByCloud: true,
+      })
+    }
+  }
+
   for (const item of normalizedItems) {
     insertSaleItem.run({ ...item, createdAt })
     updateDrugQuantity.run(item.newQuantity, createdAt, item.drugId)
