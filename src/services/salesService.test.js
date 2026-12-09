@@ -173,19 +173,8 @@ describe('salesService.createSale', () => {
         insurance_top_up_payment_method: 'cash',
       }),
     })
-    expect(mocks.addShiftMovement).toHaveBeenCalledWith(
-      expect.objectContaining({
-        shiftId: 'shift-1',
-        organizationId: 'org-1',
-        branchId: 'branch-1',
-        movementType: 'sale_cash',
-        sourceType: 'sale',
-        sourceId: 'sale-ins-1',
-        amount: 30,
-        direction: 'in',
-        description: 'Insurance cash top-up SAL-000555',
-      })
-    )
+    // The database posts the patient's cash portion to the shift drawer; the app must not post it a second time.
+    expect(mocks.addShiftMovement).not.toHaveBeenCalled()
   })
 })
 
