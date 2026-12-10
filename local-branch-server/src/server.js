@@ -126,6 +126,7 @@ import {
   startUpdateScheduler,
   stopUpdateScheduler,
 } from './updateManager.js'
+import { listenOnLan } from './listenOnLan.js'
 
 assertConfiguredForServer()
 const tlsRuntime = inspectTlsRuntime()
@@ -1889,7 +1890,7 @@ const server = tlsRuntime.ready
   ? https.createServer(tlsRuntime.credentials, app)
   : app
 
-server.listen(config.port, effectiveHost, () => {
+listenOnLan(server, config.port, effectiveHost, () => {
   const protocol = tlsRuntime.ready ? 'https' : 'http'
   console.log(`HealthFlow local branch server listening on ${protocol}://${effectiveHost}:${config.port}`)
   console.log(`TLS status: ${tlsRuntime.status}${tlsRuntime.publicUrl ? ` (${tlsRuntime.publicUrl})` : ''}`)

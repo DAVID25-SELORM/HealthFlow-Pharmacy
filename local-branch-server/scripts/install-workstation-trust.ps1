@@ -66,7 +66,7 @@ function Get-WorkstationEnrollment {
         enrollmentToken = $EnrollmentToken
         computerName = $env:COMPUTERNAME
       } | ConvertTo-Json) `
-      -TimeoutSec 15
+      -TimeoutSec 60
     return $response.data
   } catch {
     # An enrollment token works once. When this computer was already enrolled by an earlier install, running
@@ -77,6 +77,15 @@ function Get-WorkstationEnrollment {
     if ($statusCode -eq 401 -and $hasDevice) {
       Write-Host 'This computer is already enrolled with this branch server; keeping its existing enrollment.'
       return [pscustomobject]@{ id = $ExistingDevice.workstationId; secret = $ExistingDevice.workstationSecret }
+    }
+    if ($statusCode -eq 0) {
+      Write-Host ''
+      Write-Host "This computer could not reach the server at $ServerUrl. Check:" -ForegroundColor Yellow
+      Write-Host '  1. The server computer is on, and both computers are on the same network (not a guest Wi-Fi).'
+      Write-Host '  2. On the SERVER, the pharmacy network is set to Private, not Public (Windows Settings, Network & Internet).'
+      Write-Host '  3. On the SERVER, any antivirus firewall allows incoming TCP port 4780.'
+      Write-Host '  Then download a new package from the server and run it again.'
+      Write-Host ''
     }
     throw
   }
