@@ -466,6 +466,10 @@ New-NetFirewallRule `
   -Protocol TCP `
   -LocalPort 4780 `
   -Profile Domain,Private | Out-Null
+# Windows turns other computers away on a network marked Public. Say so; changing it is the owner's decision.
+foreach ($network in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object NetworkCategory -eq 'Public')) {
+  Write-Warning "The network '$($network.Name)' is set to Public, so other computers cannot connect to this server. If it is the pharmacy's own network, set it to Private in Windows Settings."
+}
 
 $renewalTaskName = 'HealthFlow TLS Certificate Renewal'
 $renewalArgument = "-NoProfile -ExecutionPolicy Bypass -File `"$tlsProvisioner`" -InstallRoot `"$InstallRoot`" -LanHostname `"$LanHostname`""
