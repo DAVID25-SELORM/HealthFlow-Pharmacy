@@ -201,6 +201,7 @@ Set-Acl -LiteralPath $certDir -AclObject $acl
 
 Copy-Item -LiteralPath $rootCerPath -Destination (Join-Path $enrollmentDir 'healthflow-facility-root.cer') -Force
 Copy-Item -LiteralPath (Join-Path $serverDir 'scripts\install-workstation-trust.ps1') -Destination $enrollmentDir -Force
+Copy-Item -LiteralPath (Join-Path $serverDir 'scripts\Connect-This-Computer.cmd') -Destination $enrollmentDir -Force
 $serverUrl = "https://$($LanHostname.ToLowerInvariant()):4780"
 Set-Content -LiteralPath (Join-Path $enrollmentDir 'server-url.txt') -Value $serverUrl -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $enrollmentDir 'enrollment-token.txt') -Value $enrollmentToken -Encoding ASCII

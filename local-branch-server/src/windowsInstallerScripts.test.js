@@ -8,6 +8,18 @@ const readScript = (name) =>
   fs.readFileSync(path.join(serverDir, 'scripts', name), 'utf8')
 
 describe('Windows production installer scripts', () => {
+  it('gives the other computer a double-click setup that elevates and keeps errors on screen', () => {
+    const starter = readScript('Connect-This-Computer.cmd')
+
+    expect(starter).toContain('-Verb RunAs')
+    expect(starter).toContain('-ExecutionPolicy Bypass -File "%~dp0install-workstation-trust.ps1"')
+    expect(starter).toContain('Extract the ZIP first')
+    expect(starter.trim().endsWith('pause')).toBe(true)
+    for (const name of ['build-workstation-bundle.ps1', 'provision-facility-tls.ps1']) {
+      expect(readScript(name)).toContain('Connect-This-Computer.cmd')
+    }
+  })
+
   it('validates production configuration, runtime, and post-install health', () => {
     const installer = readScript('install-service.ps1')
 
