@@ -3956,3 +3956,10 @@
   color: var(--gray-600);
   font-size: 0.84rem;
 }
+
+.nhis-otac-field {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  max-width: 320px;
+}
