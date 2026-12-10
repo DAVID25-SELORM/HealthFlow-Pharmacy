@@ -208,6 +208,7 @@ import {
   normalizeNhisReturnAlertSettings,
 } from '../utils/nhisReturnAlert'
 import DiagnosisSelector from '../components/DiagnosisSelector/DiagnosisSelector'
+import NhisOtacField from '../components/NhisOtacField'
 import {
   getReadinessFilters,
   getReadinessIssueCategories,
@@ -2870,6 +2871,7 @@ const Nhis = () => {
   const canGenerateNhiaCcCode = Boolean(cccPolicy?.enabled && (cccPolicy.provider === 'nehfams' ? ['test_configured', 'production_configured'].includes(cccPolicy.status) : cccPolicy.provider === 'otac'
     ? cccPolicy.status === 'configured'
     : nhiaCcCodeApiAvailable && integrationMode !== 'claimit_export'))
+  const otacRequired = cccPolicy?.provider === 'nehfams' && cccPolicy.nehfams?.otacRequired === true
   const cccUnavailableReason = !cccPolicy
     ? 'CCC settings are loading or could not be loaded. Check your connection; settings refresh automatically.'
     : !cccPolicy.enabled
@@ -8325,6 +8327,12 @@ const Nhis = () => {
                           </button>
                         )}
                       </div>
+                      {claimControlMode !== 'manual' && otacRequired && (
+                        <NhisOtacField
+                          value={claimForm.otacCode}
+                          onChange={(otacCode) => setClaimForm((p) => ({ ...p, otacCode }))}
+                        />
+                      )}
                       {claimControlMode !== 'manual' && cccPolicy && (
                         <div className="patient-meta">Configured CCC provider: {cccProviderName(cccPolicy.provider)}{!cccPolicy.enabled ? ' (paused)' : ''}. Earlier confirmed attendance may be reused without a new request.</div>
                       )}
@@ -8362,7 +8370,9 @@ const Nhis = () => {
                 <section className="nhis-section">
                   <h3 className="nhis-section-title">NeHFAMS / OTAC Attendance Verification</h3>
                   <div className="patient-meta">
-                    Record the attendance details from otac.nhia.gov.gh. This is manual capture only until NHIA provides official OTAC API credentials/endpoints.
+                    {cccPolicy?.provider === 'nehfams'
+                      ? 'Attendance details from NHIA. They are filled in when you generate a CC code; check them here.'
+                      : 'Record the attendance details from otac.nhia.gov.gh.'}
                   </div>
                   <div className="form-row">
                     <div className="form-group">
@@ -8402,15 +8412,17 @@ const Nhis = () => {
                     </div>
                   </div>
                   <div className="form-row">
-                    <div className="form-group">
-                      <label>OTAC / OTP Code</label>
-                      <input
-                        className="form-input"
-                        value={claimForm.otacCode}
-                        placeholder={cccPolicy?.provider === 'nehfams' ? 'Four-digit code from the NHIS client, if NHIA requires it' : 'Code from NeHFAMS, if shown'}
-                        onChange={(e) => setClaimForm((p) => ({ ...p, otacCode: e.target.value }))}
-                      />
-                    </div>
+                    {!otacRequired && (
+                      <div className="form-group">
+                        <label>OTAC / OTP Code</label>
+                        <input
+                          className="form-input"
+                          value={claimForm.otacCode}
+                          placeholder={cccPolicy?.provider === 'nehfams' ? 'Four-digit code from the NHIS client, if NHIA requires it' : 'Code from NeHFAMS, if shown'}
+                          onChange={(e) => setClaimForm((p) => ({ ...p, otacCode: e.target.value }))}
+                        />
+                      </div>
+                    )}
                     <div className="form-group">
                       <label>New CCC</label>
                       <select
