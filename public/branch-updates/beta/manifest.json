@@ -1,9 +1,9 @@
 {
-  "version": "1.5.28",
-  "releaseNotes": "Connect another computer by double-clicking one file.",
+  "version": "1.5.29",
+  "releaseNotes": "Fixes connecting another computer to the offline server timing out. Adds the NHIS OTAC box beside Generate.",
   "channel": "stable",
-  "sha256": "205d3e5ad69b184a177990ef05221dbfea0036c31343fd7cd5c9d8bde6621129",
-  "publishedAt": "2026-12-10T18:04:37.2243043Z",
-  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.28.zip",
-  "signature": "+sEnYZb4A6Zh4CPWgmM7JU1gvKapS4EYMs3Q45sLpKsz7HsZHRDz5DGBU+taHcuc95nCRWVbDl9+Ta0Q5pWFCg=="
+  "sha256": "8ac54ad5108730eabc1eb4d615b5bf25b7f3f2ec04c9eab50444e812c56a5ac6",
+  "publishedAt": "2026-12-10T20:14:17.5125556Z",
+  "packageUrl": "https://healthflowcloud.com/branch-updates/healthflow-branch-1.5.29.zip",
+  "signature": "LjHS0Cp0dDfJfXTqy6ZQ/0dO+WzxTbaiCdpddtRZvKnhRKhYwPhaiaBt/OPbeGEN93hTcpOQEbc4wrYWNlhTAg=="
 }
