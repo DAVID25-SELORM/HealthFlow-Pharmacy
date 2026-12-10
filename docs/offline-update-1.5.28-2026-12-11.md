@@ -10,3 +10,6 @@ The "Connect This Computer" bundle now includes `Connect-This-Computer.cmd`: dou
 
 ## Rollback
 Before promotion, revert the change. Installed PCs restore the previous version themselves if an update fails its health check.
+
+## Signed package
+Built and signed by the owner; all release checks passed. Beta feed only (SHA-256 `205d3e5ad69b184a177990ef05221dbfea0036c31343fd7cd5c9d8bde6621129`). The stable feed stays on 1.5.27.
