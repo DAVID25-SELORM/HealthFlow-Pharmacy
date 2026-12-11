@@ -105,7 +105,7 @@ Claims Officers have three distinct actions:
 2. **Send to Dispensary** sends the same claim to dispensary staff.
 3. **Serve Directly** marks all entered medicine quantities fully served and
    moves the claim directly to **Served / Claim Ready**. It is available to
-   authorized Claims Officers in both pharmacies and hospitals.
+   pharmacists, Claims Officers and administrators in both pharmacies and hospitals.
 
 An intake may be saved or sent with medicines, an attachment, both, or neither.
 The claim displays **Incomplete Intake** until required information is added.

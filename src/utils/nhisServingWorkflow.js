@@ -91,7 +91,9 @@ export const isNhisClaimDirectlyServed = (claim = {}) =>
   Boolean(claim?.direct_served_at || claim?.directServedAt)
 
 export const canNhisClaimBeServedDirectly = ({ claim = null, role = '' } = {}) => {
-  if (!NHIS_DIRECT_SERVING_ROLES.has(normalizeNhisServingStatus(role))) return false
+  // Pharmacists may serve directly. Correcting a directly served claim stays with the roles above.
+  const actorRole = normalizeNhisServingStatus(role)
+  if (actorRole !== 'pharmacist' && !NHIS_DIRECT_SERVING_ROLES.has(actorRole)) return false
   if (!claim) return true
   if (isNhisClaimDirectlyServed(claim)) return false
   return NHIS_DIRECT_SERVING_STATUSES.has(normalizeNhisServingStatus(claim.status))

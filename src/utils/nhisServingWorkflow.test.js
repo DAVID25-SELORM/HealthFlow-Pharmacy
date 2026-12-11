@@ -246,3 +246,11 @@ describe('NHIS serving workflow status transitions', () => {
     expect(medicine.totalAmount).toBeCloseTo(369.9, 2)
   })
 })
+
+describe('who can serve directly', () => {
+  it('includes pharmacists but not assistants, and does not let pharmacists correct a directly served claim', () => {
+    expect(canNhisClaimBeServedDirectly({ claim: { status: 'draft' }, role: 'pharmacist' })).toBe(true)
+    expect(canNhisClaimBeServedDirectly({ claim: { status: 'draft' }, role: 'assistant' })).toBe(false)
+    expect(canCorrectDirectServedNhisMedicine({ claim: { directServedAt: '2026-12-11' }, role: 'pharmacist' })).toBe(false)
+  })
+})
