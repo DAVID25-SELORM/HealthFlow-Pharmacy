@@ -56,6 +56,8 @@ Search before creating a patient to avoid duplicates. General insurance claims
 remain in the **Claims** module. NHIA/NHIS medicine claims, CCC verification,
 attachments, tariffs, and CLAIM-it operations remain in the **NHIS** module.
 
+**Membership dates.** When a CCC is generated, NHIA may return the member's membership start and end dates. If the visit date falls outside them, HealthFlow shows a warning on the claim, on the screen where you confirm sending or serving it, and at the till. Check the membership before serving: NHIA may reject the claim as an inactive member. The warning does not block serving, and no warning appears when NHIA returned no dates or the code was typed by hand.
+
 Select **View History** on a patient to see sales and claims with their medicine
 lines. NHIS entries show prescribed quantity, served quantity, and serving
 status. History is loaded only when opened so the main patient list remains
