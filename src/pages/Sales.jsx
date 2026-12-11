@@ -85,6 +85,7 @@ import {
   getNhisPosAttendanceClaimFields,
   buildNhisPosAttendanceMismatchNote,
 } from '../utils/nhisPosCccGeneration'
+import { getNhisMembershipDateWarning } from '../utils/nhisMembershipDates'
 import { getInStockPosDrugs } from '../utils/posInventory'
 import { formatExpiryDate, getExpiredSaleMessage, isExpiredMedicine } from '../utils/medicineExpiry'
 import {
@@ -190,6 +191,13 @@ const getNhisCoveredUnitPrice = (item) => {
     ? Math.min(nhisPrice, retailPrice)
     : 0
 }
+
+// The membership period NHIA returned with the CC code, checked against today's sale.
+const getPosMembershipWarning = (attendance) => getNhisMembershipDateWarning({
+  startDate: attendance?.eligibilityStartDate,
+  endDate: attendance?.eligibilityEndDate,
+  visitDate: getNhisCalendarDate(),
+})
 
 const splitPatientNameForNhis = (patient) => {
   const explicitSurname = String(patient?.surname || patient?.last_name || '').trim()
@@ -1916,6 +1924,8 @@ const Sales = () => {
       setNhiaAttendanceDetails(buildNhisPosAttendanceDetails(result, { memberNumber }))
       await audit('generate_ccc_succeeded', { provider: result?.source || '' })
       notify(outcome.message, 'success')
+      const membershipWarning = getPosMembershipWarning(buildNhisPosAttendanceDetails(result, { memberNumber }))
+      if (membershipWarning) notify(membershipWarning, 'warning')
     } catch (error) {
       if (requestId !== nhiaCccRequestRef.current) return
       const message = error?.message || 'NHIA could not generate the CC code. Try again, or type the 5-digit code.'
@@ -3868,6 +3878,11 @@ const Sales = () => {
                         onChange={(event) => setNhiaCccNo(normalizeNhisCcCode(event.target.value).slice(0, 5))}
                         placeholder="5-digit code from NHIA"
                       />
+                      {nhiaAttendanceDetails?.ccCode === nhiaCccNo && getPosMembershipWarning(nhiaAttendanceDetails) && (
+                        <small role="alert" style={{ color: '#9a3412', fontWeight: 600 }}>
+                          {getPosMembershipWarning(nhiaAttendanceDetails)}
+                        </small>
+                      )}
                       {canGenerateNhiaCccHere && (
                         <>
                           <button

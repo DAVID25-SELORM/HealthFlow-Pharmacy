@@ -181,6 +181,7 @@ import { parseNhisDrugFile, generateNhisDrugTemplate } from '../services/nhisDru
 import { parseNhisClinicalRuleFile, generateNhisClinicalRuleTemplate } from '../services/nhisClinicalRuleImportService'
 import { isGhanaCardNumber, normalizeNhiaMemberNumber } from '../utils/nhiaMemberNumber'
 import { clearMemberDependentDetails, memberChangeInvalidatesDetails } from '../utils/nhisMemberChange'
+import { getNhisMembershipDateWarning } from '../utils/nhisMembershipDates'
 import {
   applyNhiaFacilityDefaults,
   getNhiaAccreditationDateGenerated,
@@ -2598,6 +2599,11 @@ const Nhis = () => {
       </div>
     </div>
   )
+  const membershipDateWarning = getNhisMembershipDateWarning({
+    startDate: claimForm.nhiaEligibilityStartDate,
+    endDate: claimForm.nhiaEligibilityEndDate,
+    visitDate: claimForm.serviceDate,
+  })
   const canServeClaimDirectly = canNhisClaimBeServedDirectly({
     claim: editingClaim,
     role: privilegedNhisActionRole,
@@ -8350,6 +8356,9 @@ const Nhis = () => {
                       <div className="patient-meta nhia-eligibility-dates" aria-label="NHIA eligibility period">
                         <span>NHIA Start Date: {formatNhiaDisplayDate(claimForm.nhiaEligibilityStartDate)} - End Date: {formatNhiaDisplayDate(claimForm.nhiaEligibilityEndDate)}</span>
                       </div>
+                      {membershipDateWarning && (
+                        <div className="nhis-membership-warning" role="alert">{membershipDateWarning}</div>
+                      )}
                     </div>
                     {isHospital && (
                       <div className="form-group">
@@ -9382,6 +9391,12 @@ const Nhis = () => {
                   )}
                 </div>
               </div>
+
+              {membershipDateWarning && (
+                <div className="nhis-action-review-issues" role="alert">
+                  <strong>{membershipDateWarning}</strong>
+                </div>
+              )}
 
               {readiness.blockers.length > 0 && (
                 <div className="nhis-action-review-issues" role="status">

@@ -1414,6 +1414,17 @@
   font-size: 0.82rem;
 }
 
+.nhis-membership-warning {
+  margin-top: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #fed7aa;
+  border-radius: var(--radius);
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
 .nhis-action-review-impact {
   border: 1px solid #bfdbfe;
   background: #eff6ff;
