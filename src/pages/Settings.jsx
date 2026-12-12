@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { User, UserPlus, Lock, Bell, Building, Palette, Globe, GitBranch, Plus, KeyRound, Database, Download, RefreshCcw, Pencil, X, CreditCard } from 'lucide-react'
 import { isSupabaseConfigured } from '../lib/supabase'
 import UpgradeGate from '../components/UpgradeGate'
+import TwoStepSetup from '../components/TwoStepSetup'
 import GhanaRegionSelect from '../components/GhanaRegionSelect'
 import {
   createStaffUser,
@@ -4111,6 +4112,7 @@ const Settings = () => {
           <p>
             Role-based routing, RLS, and password reset are active for current production users.
           </p>
+          <TwoStepSetup />
         </div>
 
         <div className="settings-card sg-account">
