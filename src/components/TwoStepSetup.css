@@ -1,0 +1,68 @@
+.two-step-setup {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  margin-top: 0.5rem;
+}
+
+.two-step-status {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-weight: 600;
+}
+
+.two-step-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--gray-600);
+}
+
+.two-step-recommend {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #fed7aa;
+  border-radius: var(--radius);
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+.two-step-form {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+}
+
+.two-step-form ol {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.9rem;
+}
+
+.two-step-qr {
+  width: 180px;
+  height: 180px;
+  background: white;
+  padding: 6px;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius);
+}
+
+.two-step-form input {
+  width: 9rem;
+  font-size: 1.2rem;
+  letter-spacing: 0.3em;
+  text-align: center;
+  padding: 0.45rem;
+}
+
+.two-step-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.two-step-setup .two-step-error {
+  margin: 0;
+  color: #991b1b;
+  font-size: 0.9rem;
+}
