@@ -62,6 +62,8 @@ test('a seller adds instructions, sells the medicine and gets the slip', async (
   }
 
   await page.goto('/sales')
+  // Medicines are listed only once the seller starts typing in the search box.
+  await page.getByPlaceholder(/Search drug/).fill('Testmedicine')
   await page.getByText(MEDICINE.name).first().click()
   // The cart's heading stays on one line beside the new button.
   const heading = await page.getByRole('heading', { name: 'Selected Items' }).boundingBox()

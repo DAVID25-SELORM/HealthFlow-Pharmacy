@@ -1,5 +1,6 @@
 .sales-page {
-  max-width: 1400px;
+  max-width: 2400px;
+  margin-inline: auto;
   min-height: calc(100vh - 140px);
   display: flex;
   flex-direction: column;
