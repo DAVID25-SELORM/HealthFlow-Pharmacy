@@ -436,6 +436,9 @@ const CustomerEPharmacy = () => {
                       <strong>{currency(order.total_amount)}</strong>
                       <span>{String(order.status || '').replace(/_/g, ' ')}</span>
                     </div>
+                    {order.status === 'pending_review' && (
+                      <p className="customer-payment-note">Waiting for the pharmacist. Nothing has been charged. You pay the pharmacy directly once they confirm.</p>
+                    )}
                   </article>
                 ))}
               </div>
@@ -521,7 +524,7 @@ const CustomerEPharmacy = () => {
                 <div className="customer-form-grid">
                   <label>Quantity<input name="quantity" type="number" min="1" max={selectedListing.available_quantity} value={orderForm.quantity} onChange={(e) => setOrderForm((o) => ({ ...o, quantity: e.target.value }))} required /></label>
                   <label>Fulfillment<select name="fulfillmentMethod" value={orderForm.fulfillmentMethod} onChange={(e) => setOrderForm((o) => ({ ...o, fulfillmentMethod: e.target.value }))}><option value="pickup">Pickup</option>{selectedListing.epharmacy_delivery_enabled && <option value="delivery">Delivery</option>}</select></label>
-                  <label>Payment method<select name="paymentMethod" value={orderForm.paymentMethod} onChange={(e) => setOrderForm((o) => ({ ...o, paymentMethod: e.target.value }))}><option value="momo">MoMo</option><option value="paystack">Paystack</option><option value="card">Card</option><option value="account_transfer">Account transfer</option><option value="cash_on_delivery">Cash on delivery</option></select></label>
+                  <label>How you plan to pay the pharmacy<select name="paymentMethod" value={orderForm.paymentMethod} onChange={(e) => setOrderForm((o) => ({ ...o, paymentMethod: e.target.value }))}><option value="momo">Mobile Money (pay the pharmacy directly)</option><option value="paystack">Online payment link (sent by the pharmacy)</option><option value="card">Card (at the pharmacy)</option><option value="account_transfer">Bank transfer (to the pharmacy)</option><option value="cash_on_delivery">Cash on pickup or delivery</option></select></label>
                   <label>Ordering for<select name="orderingFor" value={orderForm.orderingFor} onChange={(e) => setOrderForm((o) => ({ ...o, orderingFor: e.target.value }))}><option value="self">Myself</option><option value="child">My child</option><option value="dependent">A dependent</option><option value="other">Another person</option></select></label>
                 </div>
 
@@ -614,6 +617,11 @@ const CustomerEPharmacy = () => {
 
                 <label className="customer-consent"><input name="orderTermsAccepted" type="checkbox" checked={profileForm.termsAccepted} onChange={(e) => setProfileForm((p) => ({ ...p, termsAccepted: e.target.checked }))} required /> I accept the order and medicine-safety terms.</label>
                 <label className="customer-consent"><input name="orderPrivacyConsent" type="checkbox" checked={profileForm.privacyConsent} onChange={(e) => setProfileForm((p) => ({ ...p, privacyConsent: e.target.checked }))} required /> I consent to pharmacist review of the submitted information.</label>
+
+                <p className="customer-payment-note" role="note">
+                  <strong>No payment is taken on this website.</strong> The pharmacist will review your order and contact you on
+                  the number you gave. You pay the pharmacy directly, in the way you choose above, only after they confirm.
+                </p>
 
                 <div className="customer-checkout-total">
                   <span>Estimated total</span>
