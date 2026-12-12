@@ -37,6 +37,7 @@ import { updateOrganization, getOrganizationStats } from '../services/organizati
 import { buildClaimItConfigPreview, getNhiaApiSettings, removeNhiaApiCredentials, saveNhiaApiSettings, testClaimItConnection, validateNhiaConfigForMode } from '../services/nhisService'
 import { createOnlineBackup, downloadOnlineBackup, listOnlineBackups } from '../services/backupService'
 import { requestAppConfirmation } from '../utils/appDialog'
+import { MIN_PASSWORD_LENGTH } from '../utils/passwordRules'
 import { getOnlinePaymentSettings, saveOnlinePaymentSettings } from '../services/paymentService'
 import {
   DEFAULT_SETTINGS_GROUP,
@@ -3688,7 +3689,7 @@ const Settings = () => {
               </div>
               <input
                 type="password"
-                minLength={8}
+                minLength={MIN_PASSWORD_LENGTH}
                 placeholder="Temporary password"
                 name="staff-onboarding-temporary-password"
                 autoComplete="new-password"
@@ -4002,7 +4003,7 @@ const Settings = () => {
                     <span>Temporary / reset password</span>
                     <input
                       type="password"
-                      minLength={8}
+                      minLength={MIN_PASSWORD_LENGTH}
                       value={editingStaff.temporaryPassword}
                       onChange={(event) => setEditingStaff({ ...editingStaff, temporaryPassword: event.target.value })}
                       placeholder="Leave blank to keep current password"

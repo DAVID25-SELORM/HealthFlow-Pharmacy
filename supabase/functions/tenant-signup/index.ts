@@ -2,6 +2,8 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { buildDefaultMedicationRowsForOrganization } from '../_shared/defaultMedicationCatalog.ts'
 import { readAllRows } from '../_shared/defaultCatalogSync.ts'
+import { getPasswordIssue } from '../_shared/passwordRules.ts'
+import { getClientAddress, isWithinRateLimit, TOO_MANY_REQUESTS_MESSAGE } from '../_shared/rateLimit.ts'
 import { provisionNhisCatalogForOrganization } from '../_shared/nhisCatalogProvisioning.ts'
 import { fetchCappedRows } from '../_shared/reportData.ts'
 
@@ -1634,8 +1636,9 @@ const bootstrapOrganization = async (
     throw new Error('Admin full name is required.')
   }
 
-  if (!adminPassword || adminPassword.length < 8) {
-    throw new Error('Admin password must be at least 8 characters.')
+  const adminPasswordIssue = getPasswordIssue(adminPassword, { email: adminEmail })
+  if (adminPasswordIssue) {
+    throw new Error(adminPasswordIssue)
   }
 
   const organizationStatus = defaults.allowCustomStatus
@@ -1976,8 +1979,21 @@ Deno.serve(async (request) => {
       const { supabaseUrl, serviceRoleKey } = getFunctionEnv(false)
       const adminClient = createAdminClient(supabaseUrl, serviceRoleKey)
 
+      // Public actions: limit how often one visitor can use them.
+      const visitor = getClientAddress(request)
       if (action === 'check_subdomain') {
+        if (!await isWithinRateLimit(adminClient, 'check_subdomain', visitor, 60, 600)) {
+          return json({ error: TOO_MANY_REQUESTS_MESSAGE }, 429)
+        }
         return json(await checkSubdomain(adminClient, payload))
+      }
+
+      const signupEmail = normalizeText((payload.adminUser as { email?: unknown } | undefined)?.email)
+      if (
+        !await isWithinRateLimit(adminClient, 'register_signup_visitor', visitor, 5, 3600) ||
+        (signupEmail && !await isWithinRateLimit(adminClient, 'register_signup_email', signupEmail, 3, 86400))
+      ) {
+        return json({ error: TOO_MANY_REQUESTS_MESSAGE }, 429)
       }
 
       return json(await registerSignup(adminClient, payload))

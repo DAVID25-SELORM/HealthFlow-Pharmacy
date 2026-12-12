@@ -1,6 +1,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { resolveTierAccess } from '../_shared/tier.ts'
+import { getPasswordIssue } from '../_shared/passwordRules.ts'
 
 const STAFF_ROLES = [
   'admin',
@@ -72,8 +73,9 @@ const readStaffPassword = (value: unknown, { optional = false } = {}) => {
     throw new Error('Temporary password cannot start or end with spaces.')
   }
 
-  if (value.length < 8) {
-    throw new Error('Temporary password must be at least 8 characters.')
+  const passwordIssue = getPasswordIssue(value)
+  if (passwordIssue) {
+    throw new Error(passwordIssue)
   }
 
   return value

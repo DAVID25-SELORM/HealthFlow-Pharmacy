@@ -25,6 +25,7 @@ remain immediate so staff can continue work without unnecessary prompts.
   Management**.
 - Never share cloud passwords, administrator accounts, offline PINs, branch
   tokens, or NHIA credentials.
+  New passwords (sign-up, reset and temporary staff passwords) must be at least 10 characters, not a common password such as "Password123", and not built from your email name. Passwords already in use keep working.
 
 ## 2. Dashboard and navigation
 
