@@ -40,6 +40,8 @@ type TenantSignupAction =
   | 'register_branch_sync_client'
   | 'list_branch_sync_clients'
   | 'deactivate_branch_sync_client'
+  | 'list_epharmacy_registrations'
+  | 'review_epharmacy_registration'
 
 type RequesterProfile = {
   id: string
@@ -449,6 +451,97 @@ const requireSuperAdmin = async (
   }
 
   return { requesterProfile }
+}
+
+const EPHARMACY_REGISTRATION_FIELDS =
+  'id, name, organization_type, city, region, phone, email, status, license_number, epharmacy_enabled, ' +
+  'epharmacy_certificate_number, epharmacy_license_status, pharmacist_in_charge_name, pharmacist_in_charge_reg_no, ' +
+  'epharmacy_contact_phone, epharmacy_contact_email, epharmacy_updated_at'
+
+// EPHARM-002: facilities that asked to sell online, or already do, for a platform administrator to review.
+const listEpharmacyRegistrations = async (adminClient: ReturnType<typeof createAdminClient>) => {
+  const { data, error } = await adminClient
+    .from('organizations')
+    .select(EPHARMACY_REGISTRATION_FIELDS)
+    .or('epharmacy_enabled.eq.true,epharmacy_license_status.neq.not_registered')
+    .order('epharmacy_updated_at', { ascending: false, nullsFirst: false })
+    .limit(500)
+  if (error) throw error
+  return { registrations: data || [] }
+}
+
+const EPHARMACY_REVIEW_RULES: Record<string, { from: string[]; to: string }> = {
+  approve: { from: ['pending_review', 'suspended'], to: 'registered' },
+  reject: { from: ['pending_review'], to: 'not_registered' },
+  suspend: { from: ['registered', 'pending_review'], to: 'suspended' },
+}
+
+const reviewEpharmacyRegistration = async (
+  adminClient: ReturnType<typeof createAdminClient>,
+  requesterProfile: RequesterProfile,
+  payload: Record<string, unknown>
+) => {
+  const organizationId = normalizeText(payload.organizationId)
+  const decision = normalizeText(payload.decision).toLowerCase()
+  const note = normalizeText(payload.note).slice(0, 500)
+  const rule = EPHARMACY_REVIEW_RULES[decision]
+  if (!organizationId) throw new Error('Choose a facility to review.')
+  if (!rule) throw new Error('Choose approve, reject or suspend.')
+
+  const { data: facility, error: facilityError } = await adminClient
+    .from('organizations')
+    .select(EPHARMACY_REGISTRATION_FIELDS)
+    .eq('id', organizationId)
+    .maybeSingle()
+  if (facilityError) throw facilityError
+  if (!facility) throw new Error('Facility not found.')
+
+  const currentStatus = normalizeText(facility.epharmacy_license_status) || 'not_registered'
+  if (!rule.from.includes(currentStatus)) {
+    throw new Error(`A facility that is "${currentStatus.replace(/_/g, ' ')}" cannot be ${decision}d.`)
+  }
+  if (decision === 'approve') {
+    const complete = [
+      facility.license_number,
+      facility.epharmacy_certificate_number,
+      facility.pharmacist_in_charge_name,
+      facility.pharmacist_in_charge_reg_no,
+    ].every((value) => normalizeText(value))
+    if (!facility.epharmacy_enabled || !complete) {
+      throw new Error('Only a facility that has asked to be listed, with licence, certificate and pharmacist details, can be approved.')
+    }
+  }
+
+  const { data: updated, error: updateError } = await adminClient
+    .from('organizations')
+    .update({
+      epharmacy_license_status: rule.to,
+      ...(decision === 'reject' ? { epharmacy_enabled: false } : {}),
+      epharmacy_updated_at: new Date().toISOString(),
+    })
+    .eq('id', organizationId)
+    .eq('epharmacy_license_status', currentStatus)
+    .select(EPHARMACY_REGISTRATION_FIELDS)
+    .maybeSingle()
+  if (updateError) throw updateError
+  if (!updated) throw new Error('This facility was changed by someone else. Refresh and try again.')
+
+  try {
+    await adminClient.from('audit_logs').insert({
+      actor_user_id: requesterProfile.id,
+      event_type: 'epharmacy.registration.reviewed',
+      entity_type: 'organizations',
+      entity_id: organizationId,
+      action: decision,
+      details: { previous_status: currentStatus, next_status: rule.to, note: note || null },
+      organization_id: organizationId,
+      created_at: new Date().toISOString(),
+    })
+  } catch (error) {
+    console.warn('tenant-signup audit warning:', getErrorMessage(error))
+  }
+
+  return { registration: updated }
 }
 
 const buildCountsByOrganization = (
@@ -2028,7 +2121,9 @@ Deno.serve(async (request) => {
       action === 'list_branch_sync_setup_options' ||
       action === 'register_branch_sync_client' ||
       action === 'list_branch_sync_clients' ||
-      action === 'deactivate_branch_sync_client'
+      action === 'deactivate_branch_sync_client' ||
+      action === 'list_epharmacy_registrations' ||
+      action === 'review_epharmacy_registration'
     ) {
       const { supabaseUrl, supabaseAnonKey, serviceRoleKey } = getFunctionEnv(true)
       const adminClient = createAdminClient(supabaseUrl, serviceRoleKey)
@@ -2061,6 +2156,14 @@ Deno.serve(async (request) => {
 
       if (action === 'list_branch_sync_clients') {
         return json(await listBranchSyncClients(adminClient, payload))
+      }
+
+      if (action === 'list_epharmacy_registrations') {
+        return json(await listEpharmacyRegistrations(adminClient))
+      }
+
+      if (action === 'review_epharmacy_registration') {
+        return json(await reviewEpharmacyRegistration(adminClient, authorizationResult.requesterProfile, payload))
       }
 
       if (action === 'deactivate_branch_sync_client') {

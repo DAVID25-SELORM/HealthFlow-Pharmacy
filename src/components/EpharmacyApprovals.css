@@ -1,0 +1,93 @@
+.epharmacy-approvals {
+  background: white;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+.epharmacy-approvals-heading {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  margin-bottom: 1rem;
+}
+
+.epharmacy-approvals-heading h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.epharmacy-approvals-heading p {
+  margin: 0.15rem 0 0;
+  color: var(--gray-600);
+  font-size: 0.9rem;
+}
+
+.epharmacy-approvals-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.epharmacy-approval {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.epharmacy-approval.pending_review {
+  border-color: #fed7aa;
+  background: #fff7ed;
+}
+
+.epharmacy-approval-main {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.epharmacy-approval-main dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.35rem 1rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.82rem;
+}
+
+.epharmacy-approval-main dt {
+  color: var(--gray-500);
+}
+
+.epharmacy-approval-main dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.epharmacy-approval-status {
+  margin-left: 0.6rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--gray-100);
+}
+
+.epharmacy-approval-status.pending_review { background: #ffedd5; color: #9a3412; }
+.epharmacy-approval-status.registered { background: #dcfce7; color: #166534; }
+.epharmacy-approval-status.suspended { background: #fee2e2; color: #991b1b; }
+
+.epharmacy-approval-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}

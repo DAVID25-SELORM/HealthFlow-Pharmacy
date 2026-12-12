@@ -435,3 +435,25 @@ export const updateOrganizationUser = async (userId, fields) => {
 
   return response.user
 }
+
+// EPHARM-002: facilities that asked to sell online (or already do), for a platform administrator to review.
+export const listEpharmacyRegistrations = async () => {
+  const response = await invokeFunction(TENANT_SIGNUP_FUNCTION, { action: 'list_epharmacy_registrations' })
+  return Array.isArray(response?.registrations) ? response.registrations : []
+}
+
+export const reviewEpharmacyRegistration = async ({ organizationId, decision, note = '' }) => {
+  const choice = normalizeText(decision).toLowerCase()
+  if (!['approve', 'reject', 'suspend'].includes(choice)) {
+    throw new Error('Choose approve, reject or suspend.')
+  }
+  if (!normalizeText(organizationId)) {
+    throw new Error('Choose a facility to review.')
+  }
+  return invokeFunction(TENANT_SIGNUP_FUNCTION, {
+    action: 'review_epharmacy_registration',
+    organizationId: normalizeText(organizationId),
+    decision: choice,
+    note: normalizeText(note),
+  })
+}
