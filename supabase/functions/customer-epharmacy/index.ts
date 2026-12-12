@@ -1,5 +1,6 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { isWithinRateLimit, TOO_MANY_REQUESTS_MESSAGE } from '../_shared/rateLimit.ts'
 import {
   isChemicalShopMedicineAllowed,
   isChemicalShopOrganizationType,
@@ -394,6 +395,14 @@ Deno.serve(async (request) => {
         .maybeSingle()
       if (error) throw error
       return json({ profile, orders: await loadOrders(admin, customer.id) })
+    }
+
+    // A signed-in customer can still be a bot: limit how often one account writes.
+    if (
+      (action === 'save_profile' && !await isWithinRateLimit(admin, 'epharmacy_save_profile', customer.id, 20, 3600)) ||
+      (action === 'create_order' && !await isWithinRateLimit(admin, 'epharmacy_create_order', customer.id, 10, 3600))
+    ) {
+      return json({ error: TOO_MANY_REQUESTS_MESSAGE }, 429)
     }
 
     if (action === 'save_profile') {

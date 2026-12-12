@@ -9,6 +9,7 @@ import {
 import GhanaRegionSelect from '../components/GhanaRegionSelect'
 import PasswordVisibilityCheckbox from '../components/PasswordVisibilityCheckbox'
 import { readLogoFileAsDataUrl } from '../utils/imageUpload'
+import { getPasswordIssue, MIN_PASSWORD_LENGTH } from '../utils/passwordRules'
 // ✅ NHIS PHARMACY LEVEL PATCH START
 import { PHARMACY_LEVELS } from '../utils/nhisPharmacyLevel'
 // ✅ NHIS PHARMACY LEVEL PATCH END
@@ -119,8 +120,9 @@ const Signup = () => {
       return false
     }
 
-    if (!password || password.length < 6) {
-      setError('Password must be at least 6 characters')
+    const passwordIssue = getPasswordIssue(password, { email })
+    if (passwordIssue) {
+      setError(passwordIssue)
       return false
     }
 
@@ -515,9 +517,9 @@ const Signup = () => {
                 id="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="At least 6 characters"
+                placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
                 required
-                minLength={6}
+                minLength={MIN_PASSWORD_LENGTH}
               />
               <PasswordVisibilityCheckbox
                 id="signup-password-visibility"

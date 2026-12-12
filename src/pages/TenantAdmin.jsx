@@ -8,6 +8,7 @@ import GhanaRegionSelect from '../components/GhanaRegionSelect'
 import PasswordVisibilityCheckbox from '../components/PasswordVisibilityCheckbox'
 import { useSessionStorageState } from '../hooks/useSessionStorageState'
 import { formatAppDate } from '../utils/date'
+import { getPasswordIssue, MIN_PASSWORD_LENGTH } from '../utils/passwordRules'
 import { normalizeGhanaRegion } from '../utils/ghanaRegions'
 import { ROLE_OPTIONS, normalizeAssignedRoles } from '../utils/roles'
 import {
@@ -243,7 +244,8 @@ const TenantAdmin = () => {
     if (!pharmacy.subdomain.trim() || pharmacy.subdomain.length < 3) return setError('Subdomain must be at least 3 characters')
     if (subdomainOk === false) return setError('That subdomain is already taken')
     if (!admin.email.trim()) return setError('Admin email is required')
-    if (!admin.temporaryPassword || admin.temporaryPassword.length < 8) return setError('Temporary password must be at least 8 characters')
+    const passwordIssue = getPasswordIssue(admin.temporaryPassword, { email: admin.email })
+    if (passwordIssue) return setError(passwordIssue)
     if (!admin.fullName.trim()) return setError('Admin full name is required')
 
     setCreating(true)
@@ -870,8 +872,8 @@ const TenantAdmin = () => {
                   <label>Temporary Password *</label>
                   <input
                     type={showTemporaryPassword ? 'text' : 'password'}
-                    minLength={8}
-                    placeholder="Min 8 characters"
+                    minLength={MIN_PASSWORD_LENGTH}
+                    placeholder={`Min ${MIN_PASSWORD_LENGTH} characters`}
                     value={admin.temporaryPassword}
                     onChange={(e) => setAdmin({ ...admin, temporaryPassword: e.target.value })}
                     required

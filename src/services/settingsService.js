@@ -24,13 +24,15 @@ const normalizeStaffPassword = (value, { optional = false } = {}) => {
     throw new Error('Temporary password cannot start or end with spaces.')
   }
 
-  if (value.length < 8) {
-    throw new Error('Temporary password must be at least 8 characters.')
+  const passwordIssue = getPasswordIssue(value)
+  if (passwordIssue) {
+    throw new Error(passwordIssue)
   }
 
   return value
 }
 import { normalizeGhanaRegion } from '../utils/ghanaRegions'
+import { getPasswordIssue } from '../utils/passwordRules'
 import { tryLogAuditEvent } from './auditService'
 // ✅ NHIS PHARMACY LEVEL PATCH START
 import { normalizePharmacyLevel } from '../utils/nhisPharmacyLevel'

@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext'
 import { useNotification } from '../context/NotificationContext'
 import { isBranchServerEnabled } from '../services/branchServerApi'
 import OfflineConnectionNotice from '../components/OfflineConnectionNotice'
+import { getPasswordIssue } from '../utils/passwordRules'
 import './Login.css'
 
 const LOGIN_BUILD_STAMP = 'HF-2026-06-08-branch-sync-v1'
@@ -118,8 +119,9 @@ const Login = () => {
           return
         }
 
-        if (password.length < 6) {
-          setError('New password must be at least 6 characters.')
+        const passwordIssue = getPasswordIssue(password)
+        if (passwordIssue) {
+          setError(passwordIssue)
           return
         }
 

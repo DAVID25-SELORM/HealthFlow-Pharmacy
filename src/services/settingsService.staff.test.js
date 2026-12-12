@@ -146,7 +146,7 @@ describe('settingsService staff administration', () => {
         temporaryPassword: 'short',
         isActive: true,
       })
-    ).rejects.toThrow('Temporary password must be at least 8 characters.')
+    ).rejects.toThrow('Password must be at least 10 characters.')
 
     expect(invokeSupabaseFunction).not.toHaveBeenCalled()
   })
