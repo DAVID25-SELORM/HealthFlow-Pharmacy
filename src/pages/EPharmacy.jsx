@@ -95,7 +95,11 @@ const getStatusActions = (order, organizationId) => {
 const EPharmacy = () => {
   const { organizationId } = useTenant()
   const { notify } = useNotification()
-  const [activeTab, setActiveTab] = useState('marketplace')
+  const [activeTab, setActiveTab] = useState(() => {
+    // The notification bell links to /e-pharmacy?tab=orders.
+    const requested = new URLSearchParams(window.location.search).get('tab')
+    return ['marketplace', 'orders', 'controls'].includes(requested) ? requested : 'marketplace'
+  })
   const [snapshot, setSnapshot] = useState({
     facility: null,
     facilities: [],
@@ -122,12 +126,21 @@ const EPharmacy = () => {
   const [savingControl, setSavingControl] = useState(false)
   const [statusUpdatingId, setStatusUpdatingId] = useState('')
 
+  const registrationStatus = snapshot.facility?.epharmacy_license_status || 'not_registered'
   const facilityReady = Boolean(
     snapshot.facility?.epharmacy_enabled &&
+      registrationStatus === 'registered' &&
       snapshot.facility?.license_number &&
       snapshot.facility?.epharmacy_certificate_number &&
       snapshot.facility?.pharmacist_in_charge_reg_no
   )
+  const registrationLabel = facilityReady
+    ? 'Registered'
+    : registrationStatus === 'pending_review' && snapshot.facility?.epharmacy_enabled
+      ? 'Waiting for approval'
+      : registrationStatus === 'suspended'
+        ? 'Suspended'
+        : 'Not active'
 
   const orderMetrics = useMemo(() => ({
     buying: snapshot.orders.filter((order) => order.buyer_organization_id === organizationId).length,
@@ -226,8 +239,13 @@ const EPharmacy = () => {
     event.preventDefault()
     try {
       setSavingProfile(true)
-      await saveEpharmacyProfile(profileForm)
-      notify('E-pharmacy profile saved.', 'success')
+      const saved = await saveEpharmacyProfile(profileForm)
+      notify(
+        saved?.registrationStatus === 'pending_review'
+          ? 'Details saved and sent to HealthFlow for approval. Customers and other pharmacies will see you once it is approved.'
+          : 'E-pharmacy profile saved.',
+        'success'
+      )
       await loadMarketplace()
     } catch (err) {
       notify(err.message || 'Unable to save e-pharmacy profile.', 'error')
@@ -347,7 +365,7 @@ const EPharmacy = () => {
         </div>
         <div>
           <span>ePharmacy</span>
-          <strong>{facilityReady ? 'Registered' : 'Not active'}</strong>
+          <strong>{registrationLabel}</strong>
         </div>
         <div>
           <span>Pharmacist</span>
@@ -600,6 +618,15 @@ const EPharmacy = () => {
               />
               <span>Enable licensed e-pharmacy</span>
             </label>
+            <p className="epharmacy-registration-note" role="status">
+              {registrationStatus === 'suspended'
+                ? 'Your e-pharmacy registration is suspended. Contact HealthFlow support.'
+                : facilityReady
+                  ? 'Approved by HealthFlow. Changing the licence, certificate or pharmacist number sends your details for approval again.'
+                  : registrationStatus === 'pending_review' && snapshot.facility?.epharmacy_enabled
+                    ? 'Your details are with HealthFlow for approval. You will be listed once they are approved.'
+                    : 'HealthFlow checks your licence and certificate before customers and other pharmacies can see you.'}
+            </p>
             <div className="form-grid">
               <label>
                 License number

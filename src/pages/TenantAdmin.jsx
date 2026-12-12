@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import { getRoleLabel } from '../utils/roleLabels'
 import { Building2, GitBranch, Plus, Users, ChevronDown, ChevronUp, Eye, Pencil, Trash2, Search, CheckCircle2, FlaskConical, ChevronLeft, ChevronRight } from 'lucide-react'
 import CccIntegrationSettings from '../components/CccIntegrationSettings'
+import EpharmacyApprovals from '../components/EpharmacyApprovals'
 import { useNotification } from '../context/NotificationContext'
 import GhanaRegionSelect from '../components/GhanaRegionSelect'
 import PasswordVisibilityCheckbox from '../components/PasswordVisibilityCheckbox'
@@ -550,6 +551,8 @@ const TenantAdmin = () => {
           <div><strong>{value}</strong><span>{label}</span></div>
         </div>)}
       </div>
+
+      <EpharmacyApprovals />
 
       {/* Create Form */}
       {showCreate && (

@@ -7,6 +7,7 @@ import { useNotification } from '../../context/NotificationContext'
 import { useTenant } from '../../context/TenantContext'
 import { useBranchScope } from '../../hooks/useBranchScope'
 import { useStockWorkAlerts } from '../../hooks/useStockWorkAlerts'
+import { useEpharmacyOrderAlerts } from '../../hooks/useEpharmacyOrderAlerts'
 import { useOnlineStatus } from '../../hooks/useOnlineStatus'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { getClaimsStatistics } from '../../services/claimsService'
@@ -74,7 +75,7 @@ const TopBar = ({ isSidebarOpen, onMenuToggle, pageTitle }) => {
     loading: authLoading,
     signOut,
   } = useAuth()
-  const { canUseClaims, canUseMultiBranch, tierLimits } = useTenant()
+  const { organization, canUseClaims, canUseMultiBranch, tierLimits } = useTenant()
   // BRANCH-001: the alert bell counts the member of staff's own branch only.
   const branchScopeId = useBranchScope()
   const { notify } = useNotification()
@@ -93,7 +94,13 @@ const TopBar = ({ isSidebarOpen, onMenuToggle, pageTitle }) => {
   // Stock requests and transfers waiting for this person (Multi-branch pharmacies, inventory staff only).
   const stockActor = useMemo(() => describeActor({ role, assignedRoles, profile }), [role, assignedRoles, profile])
   const stockAlerts = useStockWorkAlerts({ enabled: authReady && canUseMultiBranch && canUseInventorySearch, actor: stockActor })
-  const bellAlerts = useMemo(() => [...alerts, ...stockAlerts], [alerts, stockAlerts])
+  // EPHARM-003: pharmacists and administrators are told when an online order is waiting for them.
+  const canReviewEpharmacyOrders = hasRole(role, ['admin', 'pharmacist'])
+  const epharmacyOrderAlerts = useEpharmacyOrderAlerts({
+    enabled: authReady && canReviewEpharmacyOrders && organization?.epharmacy_enabled === true,
+    organizationId: organization?.id || profile?.organization_id || null,
+  })
+  const bellAlerts = useMemo(() => [...epharmacyOrderAlerts, ...alerts, ...stockAlerts], [epharmacyOrderAlerts, alerts, stockAlerts])
   const searchTarget = '/search'
 
   useEffect(() => {

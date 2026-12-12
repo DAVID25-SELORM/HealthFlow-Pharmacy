@@ -17,6 +17,7 @@ import { fetchEveryClaim } from '../_shared/everyClaim.ts'
 import { planStockEdit } from '../_shared/stockEdit.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { getNextEpharmacyRegistrationStatus } from '../_shared/epharmacyRegistration.ts'
 import {
   DEFAULT_MEDICATION_BATCH_PREFIX,
   isDefaultMedicationBatchNumber,
@@ -2032,11 +2033,30 @@ const saveEpharmacyProfile = async (
     throw new Error('License number, ePharmacy certificate, and pharmacist-in-charge details are required before publishing.')
   }
 
+  // EPHARM-002: a facility cannot make itself "registered". Asking to be listed sends the details to HealthFlow
+  // for approval; only a platform administrator approves. An approved facility stays approved until the licence,
+  // certificate or pharmacist registration number is changed.
+  const { data: currentRegistration, error: currentRegistrationError } = await adminClient
+    .from('organizations')
+    .select('license_number, epharmacy_certificate_number, pharmacist_in_charge_reg_no, epharmacy_license_status')
+    .eq('id', organizationId)
+    .maybeSingle()
+  if (currentRegistrationError) throw currentRegistrationError
+
+  const registrationStatus = getNextEpharmacyRegistrationStatus({
+    currentStatus: normalizeText(currentRegistration?.epharmacy_license_status),
+    enabled,
+    credentialsChanged:
+      normalizeText(currentRegistration?.license_number) !== licenseNumber ||
+      normalizeText(currentRegistration?.epharmacy_certificate_number) !== certificateNumber ||
+      normalizeText(currentRegistration?.pharmacist_in_charge_reg_no) !== pharmacistRegNo,
+  })
+
   const updatePayload = {
     license_number: licenseNumber || null,
     epharmacy_enabled: enabled,
     epharmacy_certificate_number: certificateNumber || null,
-    epharmacy_license_status: enabled ? 'registered' : 'not_registered',
+    epharmacy_license_status: registrationStatus,
     pharmacist_in_charge_name: pharmacistName || null,
     pharmacist_in_charge_reg_no: pharmacistRegNo || null,
     epharmacy_contact_phone: normalizeText(profile.contactPhone) || null,
@@ -2067,9 +2087,10 @@ const saveEpharmacyProfile = async (
       epharmacy_enabled: enabled,
       license_number: licenseNumber || null,
       epharmacy_certificate_number: certificateNumber || null,
+      epharmacy_license_status: registrationStatus,
     },
   })
-  return { facility: data }
+  return { facility: data, registrationStatus }
 }
 
 const updateEpharmacyListingControls = async (

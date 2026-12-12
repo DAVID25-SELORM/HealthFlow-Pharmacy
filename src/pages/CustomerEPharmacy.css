@@ -459,3 +459,19 @@
     white-space: nowrap;
   }
 }
+
+.customer-payment-note {
+  margin: 0.75rem 0;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.customer-orders-list article .customer-payment-note {
+  flex-basis: 100%;
+  margin: 0.4rem 0 0;
+}
