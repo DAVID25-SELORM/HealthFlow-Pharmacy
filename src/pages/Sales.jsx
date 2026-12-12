@@ -3440,6 +3440,7 @@ const Sales = () => {
             </div>
           </div>
 
+          {searchTerm.trim() && (
           <div className="quick-add">
             <div className="drug-results-header">
               <div>
@@ -3510,6 +3511,7 @@ const Sales = () => {
               )}
             </div>
           </div>
+          )}
 
           {recentSales.length > 0 && (
             <div className="refund-panel">
