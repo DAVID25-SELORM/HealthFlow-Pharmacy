@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import ProtectedRoute from './components/Auth/ProtectedRoute'
+import TwoStepGate from './components/Auth/TwoStepGate'
 import RoleRoute from './components/Auth/RoleRoute'
 import { useAuth } from './context/AuthContext'
 import { useTenant } from './context/TenantContext'
@@ -96,7 +97,9 @@ function App() {
             path="/"
             element={
               <ProtectedRoute>
-                <Layout />
+                <TwoStepGate>
+                  <Layout />
+                </TwoStepGate>
               </ProtectedRoute>
             }
           >

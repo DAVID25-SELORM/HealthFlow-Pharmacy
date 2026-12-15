@@ -20,6 +20,30 @@ describe('Windows production installer scripts', () => {
     }
   })
 
+  it('OFFLINE-SEC-001: limits the install folder to administrators and the service, before and after copying files', () => {
+    const installer = readScript('install-service.ps1')
+    const body = installer.slice(installer.indexOf('function Protect-InstallFolder'), installer.indexOf('function Remove-OldStartupTasks'))
+
+    // Language-independent account numbers: SYSTEM (the service) and Administrators. Nobody else.
+    expect(body).toContain('/inheritance:r /grant:r')
+    expect(body).toContain('*S-1-5-18:(OI)(CI)F')
+    expect(body).toContain('*S-1-5-32-544:(OI)(CI)F')
+    expect(body).not.toMatch(/Users|Everyone|Authenticated|S-1-1-0|S-1-5-32-545/)
+    // Old files take the new rules on an upgrade, and a drive root is never touched.
+    expect(body).toContain('/reset /T /C /Q')
+    expect(body).toContain('GetPathRoot')
+    // A problem is reported but never stops an install or an update.
+    expect(body).toContain('Write-Warning')
+
+    const run = installer.slice(installer.indexOf('New-Item -ItemType Directory -Force -Path $dataDir'))
+    const first = run.indexOf('Protect-InstallFolder')
+    const copy = run.indexOf('Copy-BranchServer')
+    const again = run.indexOf('Protect-InstallFolder -ResetChildren')
+    expect(first).toBeGreaterThan(-1)
+    expect(first).toBeLessThan(copy)
+    expect(again).toBeGreaterThan(run.indexOf('Sync-UpdateTrustKey'))
+  })
+
   it('validates production configuration, runtime, and post-install health', () => {
     const installer = readScript('install-service.ps1')
 

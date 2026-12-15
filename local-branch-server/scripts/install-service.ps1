@@ -299,6 +299,33 @@ function Stop-ExistingServer {
   Start-Sleep -Seconds 1
 }
 
+# OFFLINE-SEC-001: the install folder holds the patient database, its backups and the server's secret settings
+# (.env). Windows' default for a new folder on C:\ lets every account on the computer read it. Limit it to
+# administrators and the service itself (which runs as SYSTEM). Well-known account numbers (SIDs) are used so this
+# works on any Windows language. A problem here is reported but never stops an install or an update.
+function Protect-InstallFolder {
+  param([switch]$ResetChildren)
+  try {
+    $full = [System.IO.Path]::GetFullPath($InstallRoot).TrimEnd('\')
+    # Never touch a drive root or a short top-level path by mistake.
+    if (-not $full -or $full.Length -lt 4 -or $full -eq [System.IO.Path]::GetPathRoot($full).TrimEnd('\')) {
+      Write-Warning "Not restricting '$InstallRoot': it is not a dedicated HealthFlow folder."
+      return
+    }
+    & icacls.exe $full /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls exited with code $LASTEXITCODE" }
+    if ($ResetChildren) {
+      # Files that were already there (an upgrade) take the folder's rules instead of the old open ones.
+      Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        & icacls.exe $_.FullName /reset /T /C /Q | Out-Null
+      }
+      Write-Host 'Restricted the HealthFlow folder to administrators and the HealthFlow service.'
+    }
+  } catch {
+    Write-Warning "Could not restrict access to $InstallRoot ($($_.Exception.Message)). Run this in an administrator window: icacls `"$InstallRoot`" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F"
+  }
+}
+
 function Remove-OldStartupTasks {
   $taskNames = @('HealthFlow Branch Server', 'HealthFlow Branch Sync Worker')
   foreach ($taskName in $taskNames) {
@@ -414,10 +441,12 @@ Stop-ExistingServer
 New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+Protect-InstallFolder
 
 Copy-BranchServer
 Initialize-BootstrapConfiguration
 Sync-UpdateTrustKey
+Protect-InstallFolder -ResetChildren
 Assert-ProductionConfiguration
 Install-DependenciesIfNeeded
 
