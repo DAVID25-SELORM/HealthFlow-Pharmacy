@@ -3,6 +3,7 @@ import { User, UserPlus, Lock, Bell, Building, Palette, Globe, GitBranch, Plus, 
 import { isSupabaseConfigured } from '../lib/supabase'
 import UpgradeGate from '../components/UpgradeGate'
 import TwoStepSetup from '../components/TwoStepSetup'
+import ClaimExportSetting from '../components/ClaimExportSetting'
 import GhanaRegionSelect from '../components/GhanaRegionSelect'
 import {
   createStaffUser,
@@ -2011,6 +2012,8 @@ const Settings = () => {
             )}
           </form>
         </div>
+
+        <ClaimExportSetting />
 
         {isAdmin && organization && (
           <div className="settings-card sg-facility">

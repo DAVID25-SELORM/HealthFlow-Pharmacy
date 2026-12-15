@@ -2959,6 +2959,9 @@ const Nhis = () => {
         claim.nhis_claim_medicines || [],
         {
           finalSubmission: true,
+          exportWithoutPrescriptionAttachments:
+            resolvedNhiaSettings?.exportWithoutPrescriptionAttachments === true ||
+            resolvedNhiaSettings?.export_without_prescription_attachments === true,
           providerClassLevel,
           pharmacyLevel: facilityPharmacyLevel,
           nhisDrugCatalog: nhisDrugs,
@@ -4332,6 +4335,10 @@ const Nhis = () => {
     claimsOfficerName: resolvedNhiaSettings?.claimsOfficerName || '',
     admissionPaymentOption: resolvedNhiaSettings?.admissionPaymentOption || 'nhis_pays_admission',
     claimitValidationEnabled: resolvedNhiaSettings?.claimitValidationEnabled !== false,
+    // Pharmacy choice in Settings > Claim export: leave prescription files out of CXF exports.
+    exportWithoutPrescriptionAttachments:
+      resolvedNhiaSettings?.exportWithoutPrescriptionAttachments === true ||
+      resolvedNhiaSettings?.export_without_prescription_attachments === true,
     claimsOfficerSignatureUrl: resolvedNhiaSettings?.claimsOfficerSignatureUrl || '',
     submitterId: resolvedNhiaSettings?.submitterId || '',
     integrationMode,

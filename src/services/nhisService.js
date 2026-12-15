@@ -127,6 +127,13 @@ const hasVerifiedPrescriptionAttachment = (claimData = {}, options = {}) =>
   (claimData?.prescriptionVerified ?? claimData?.prescription_verified) === true &&
   Boolean(getClaimField(claimData, 'prescriptionVerifiedBy', 'prescription_verified_by')) &&
   Boolean(getClaimField(claimData, 'prescriptionVerifiedAt', 'prescription_verified_at'))
+// The pharmacy's own choice (Settings > Claim export): a CXF export may leave the prescription
+// files out and does not require them. It never applies to direct submission, which keeps its own rules.
+const shouldExportWithoutPrescriptionAttachments = (options = {}) => {
+  if (options.exportWithoutPrescriptionAttachments !== true) return false
+  const format = normalizeClaimItExportFormat(options.format || options.exportFormat || options.export_format || 'cxf')
+  return !(options.directSubmit && format !== 'cxf')
+}
 const VALID_ORGANIZATION_TYPES = ['pharmacy', 'hospital']
 const MAX_DIAGNOSES_PER_CLAIM = 10
 const NHIS_CC_CODE_DIGITS = 5
@@ -524,6 +531,8 @@ const NHIA_API_SETTINGS_CACHE_FIELDS = [
   'admission_payment_option',
   'claimitValidationEnabled',
   'claimit_validation_enabled',
+  'exportWithoutPrescriptionAttachments',
+  'export_without_prescription_attachments',
   'submitterId',
   'submitter_id',
   'nhiaApiMode',
@@ -2866,10 +2875,15 @@ export const assessNhisClaimReadiness = (claimData, medicines = [], options = {}
   const cccNo = claimData.cccNo ?? claimData.ccc_no ?? claimData.ccCode ?? claimData.cc_code
   const patientAge = calculateAge(dateOfBirth)
   const requireMedicineDirections = options.finalSubmission || options.requireMedicineDirections === true
-  const requirePrescriptionAttachment = options.finalSubmission
-    ? (!isHospital || options.requirePrescriptionAttachment === true)
-    : options.requirePrescriptionAttachment === true
+  const skipPrescriptionFilesForExport =
+    options.finalSubmission === true && shouldExportWithoutPrescriptionAttachments(options)
+  const requirePrescriptionAttachment = skipPrescriptionFilesForExport
+    ? false
+    : options.finalSubmission
+      ? (!isHospital || options.requirePrescriptionAttachment === true)
+      : options.requirePrescriptionAttachment === true
   const requireVerifiedPrescription =
+    !skipPrescriptionFilesForExport &&
     !isHospital &&
     (options.finalSubmission || options.requireVerifiedPrescription === true)
   const shouldCheckDiagnosisTreatmentMatch =
@@ -8500,7 +8514,9 @@ export const buildNhisClaimItExportPayload = (claims = [], options = {}) => {
     const claimOrganizationType = normalizeOrganizationType(claim.organization_type || organizationType)
     const medicines = (claim.nhis_claim_medicines || []).map(normalizeClaimMedicineForExport)
     const tariffServices = (claim.nhis_claim_services || []).map(normalizeClaimServiceForExport)
-    const prescriptionAttachment = getClaimItPrescriptionAttachmentForPayload(claim)
+    const prescriptionAttachment = shouldExportWithoutPrescriptionAttachments(options)
+      ? null
+      : getClaimItPrescriptionAttachmentForPayload(claim)
     const memberIdentifiers = resolveClaimItMemberIdentifiers(claim)
 
     return {
@@ -10129,6 +10145,10 @@ const getNhisClaimsFinalSubmissionReadiness = async (claims, organizationType, o
         claim.nhis_claim_medicines || [],
         {
           finalSubmission: true,
+          // Pharmacy choice: CXF export without prescription files (see Settings > Claim export).
+          exportWithoutPrescriptionAttachments: options.exportWithoutPrescriptionAttachments,
+          format: options.format,
+          directSubmit: options.directSubmit,
           // A CC/CCC may be pending while a claim is being drafted in a live
           // bridge flow, but no output or direct submission may include it.
           requireCccCodeForExport: true,
@@ -10196,8 +10216,9 @@ const getNhisExportScrubWarningsForClaims = async (readiness, options = {}) => {
   return warningClaims.map(({ claim, issues }) => summarizeNhisReadinessClaim(claim, issues))
 }
 
-const getNhisMissingCxfAttachmentIssues = (claims = [], organizationType = '') => {
+const getNhisMissingCxfAttachmentIssues = (claims = [], organizationType = '', options = {}) => {
   if (normalizeOrganizationType(organizationType) === 'hospital') return []
+  if (shouldExportWithoutPrescriptionAttachments({ ...options, format: 'cxf', directSubmit: false })) return []
 
   const missingClaims = claims.filter((claim) => !hasSavedPrescriptionFileReference(claim))
   if (!missingClaims.length) return []
@@ -10298,7 +10319,7 @@ const collectNhisExportBlockingIssues = async (claims, organizationType, options
   const format = normalizeClaimItExportFormat(options.format || options.exportFormat || options.export_format || 'cxf')
   const directSubmit = Boolean(options.directSubmit && format !== 'cxf')
   if (!directSubmit && format === 'cxf') {
-    issues.push(...getNhisMissingCxfAttachmentIssues(claims, organizationType))
+    issues.push(...getNhisMissingCxfAttachmentIssues(claims, organizationType, options))
     issues.push(...getNhisCxfMemberIdentifierIssues(claims))
 
     try {
