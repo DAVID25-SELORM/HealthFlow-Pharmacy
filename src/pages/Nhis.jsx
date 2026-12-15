@@ -159,7 +159,7 @@ import {
 } from '../utils/nhisServingWorkflow'
 import { useNhisEarlyRefillClearance } from '../hooks/useNhisEarlyRefillClearance'
 import { canApproveNhisEarlyRefill } from '../utils/nhisEarlyRefillServing'
-import { getAllPatients, searchPatients } from '../services/patientService'
+import { correctPatientNameFromNhia, getAllPatients, searchPatients } from '../services/patientService'
 import {
   NHIS_PRESCRIBER_TYPES,
   NHIS_PRESCRIBING_FACILITY_TYPES,
@@ -4574,6 +4574,28 @@ const Nhis = () => {
     }
   }, [])
 
+  // NHIA is the source of truth for the member's name. When it returns a corrected
+  // name, update the saved patient record too so later visits do not bring the old
+  // name back. This never blocks the claim: a failure only shows a warning.
+  const refreshSavedPatientName = async (savedName, nhiaName) => {
+    try {
+      const result = await correctPatientNameFromNhia({
+        patientId: claimForm.patientId,
+        currentName: savedName,
+        nhiaName,
+      })
+      if (result.status === 'updated') {
+        setSelectedClaimPatient((prev) => (prev ? { ...prev, full_name: result.newName } : prev))
+        setPatientSearch(result.newName)
+        notify(`NHIA has this member as ${result.newName}. The saved patient name was updated from ${result.oldName}.`, 'info')
+      } else if (result.status === 'needs-review') {
+        notify(`NHIA returned the name ${result.nhiaName}, which does not match the saved patient (${savedName}). Check that the right patient is selected.`, 'warning')
+      }
+    } catch (err) {
+      notify(`NHIA returned a corrected name, but the saved patient name could not be updated: ${err.message || 'unknown error'}`, 'warning')
+    }
+  }
+
   // Attendance generation is explicit and deduplicated by the central ledger.
   const handleGenerateCcCode = async () => {
     if (generatingCcCode || lookingUpMember || claimSubmitting) return
@@ -4657,7 +4679,10 @@ const Nhis = () => {
       if (memberDetails) {
         lastLookedUpMemberRef.current = memberNumber
         detailsMemberRef.current = memberNumber
+        const savedPatientName = selectedClaimPatient?.full_name
+          || [claimForm.otherNames, claimForm.surname].filter(Boolean).join(' ')
         setClaimForm((prev) => applyMemberDetailsToForm(prev, memberDetails))
+        await refreshSavedPatientName(savedPatientName, memberDetails.memberName)
       }
       if (result?.eligibilityError) {
         notify(getNhiaMemberFeedbackMessage(result.eligibilityError), 'warning')

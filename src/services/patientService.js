@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase'
 import { assertRequiredText, normalizeText, sanitizeSearchTerm } from '../utils/validation'
 import { normalizeNhiaMemberNumber, validateNhiaMemberNumberFormat } from '../utils/nhiaMemberNumber'
+import { planNhiaNameCorrection } from '../utils/patientNameCorrection'
 import { tryLogAuditEvent } from './auditService'
 import {
   createBranchRecord,
@@ -772,6 +773,52 @@ export const updatePatient = async (id, patientData) => {
     local: localUpdate,
     cloud: cloudUpdate,
   })
+}
+
+// Keep the saved patient name in step with the name NHIA returns for the member.
+// Only the name changes; earlier claims keep the name they were created with.
+export const correctPatientNameFromNhia = async ({ patientId, currentName, nhiaName }) => {
+  const id = normalizeText(patientId)
+  if (!id || id.startsWith('nhis-claim-') || id.startsWith('pending-')) {
+    return { status: 'skipped', reason: 'no-patient-record' }
+  }
+
+  const plan = planNhiaNameCorrection(currentName, nhiaName)
+  if (plan.action === 'none') return { status: 'unchanged' }
+  if (plan.action === 'review') return { status: 'needs-review', nhiaName: plan.newName }
+
+  const newName = plan.newName
+  const oldName = normalizeText(currentName)
+
+  const localUpdate = async () => await updateBranchRecord('patients', id, { full_name: newName })
+
+  const cloudUpdate = async () => {
+    const { data, error } = await supabase
+      .from('patients')
+      .update({ full_name: newName, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .select('id')
+
+    if (error) throwFriendlyPatientError(error)
+    // Row-level security hides rows the user cannot change, so an empty result means nothing was saved.
+    if (!data?.length) throw new Error('The patient record could not be updated.')
+
+    await tryLogAuditEvent({
+      eventType: 'patient.name_corrected_from_nhia',
+      entityType: 'patients',
+      entityId: id,
+      action: 'update',
+      details: { previous_name: oldName, new_name: newName },
+    })
+  }
+
+  await routeWrite({
+    label: 'patient name correction',
+    local: localUpdate,
+    cloud: cloudUpdate,
+  })
+
+  return { status: 'updated', oldName, newName }
 }
 
 // Search patients
