@@ -424,6 +424,56 @@ describe('assessNhisClaimReadiness', () => {
     )
   })
 
+  it('does not require prescription files for a CXF export when the pharmacy chose to export without them', () => {
+    const missingFile = { ...baseClaim, prescriptionFilePath: '', prescriptionFileName: '' }
+    const unverified = {
+      ...baseClaim,
+      prescriptionDocumentType: 'receipt',
+      prescriptionVerified: false,
+      prescriptionVerifiedBy: '',
+      prescriptionVerifiedAt: '',
+    }
+    const required = 'Attach the scanned prescription PDF or JPEG before saving/submitting this NHIS claim.'
+    const verified = 'Classify the attachment as Prescription and confirm that Claims staff verified it before completing/submitting this pharmacy claim.'
+
+    for (const claimData of [missingFile, unverified]) {
+      const off = assessNhisClaimReadiness(claimData, [baseMedicine], { finalSubmission: true })
+      expect([...off.blockers].some((issue) => issue === required || issue === verified)).toBe(true)
+
+      const on = assessNhisClaimReadiness(claimData, [baseMedicine], {
+        finalSubmission: true,
+        exportWithoutPrescriptionAttachments: true,
+        format: 'cxf',
+      })
+      expect(on.blockers).not.toContain(required)
+      expect(on.blockers).not.toContain(verified)
+    }
+  })
+
+  it('keeps requiring prescription files for direct submission even when the pharmacy exports files without them', () => {
+    const readiness = assessNhisClaimReadiness(
+      { ...baseClaim, prescriptionFilePath: '', prescriptionFileName: '' },
+      [baseMedicine],
+      { finalSubmission: true, exportWithoutPrescriptionAttachments: true, directSubmit: true, format: 'json' }
+    )
+
+    expect(readiness.blockers).toContain(
+      'Attach the scanned prescription PDF or JPEG before saving/submitting this NHIS claim.'
+    )
+  })
+
+  it('only relaxes the prescription file rules at final export, not when saving a claim', () => {
+    const readiness = assessNhisClaimReadiness(
+      { ...baseClaim, prescriptionFilePath: '', prescriptionFileName: '' },
+      [baseMedicine],
+      { requirePrescriptionAttachment: true, exportWithoutPrescriptionAttachments: true }
+    )
+
+    expect(readiness.blockers).toContain(
+      'Attach the scanned prescription PDF or JPEG before saving/submitting this NHIS claim.'
+    )
+  })
+
   it('blocks a receipt or unverified attachment from pharmacy completion', () => {
     const readiness = assessNhisClaimReadiness(
       {
@@ -2312,6 +2362,35 @@ describe('CLAIM-it export helpers', () => {
 
     const inflated = inflateSync(Buffer.from((await buildNhisClaimItCxf(payload)).slice(3)))
     expect(inflated.toString('latin1')).toContain('s:8:"memberNo";s:8:"46672601"')
+  })
+
+  it('leaves the prescription file out of the export when the pharmacy chose to export without them', () => {
+    const options = {
+      yearMonth: '2026-05',
+      organizationType: 'pharmacy',
+      facilityCode: '03-05-001-02-01954-11-P1-2-011225',
+      facilityName: 'Westpoint Chemist',
+      providerNumber: '03-05-01954',
+      providerTypeDescription: 'Pharmacy',
+      accreditationDateGenerated: '2025-12-29',
+      claimsOfficerName: 'Claims Officer',
+      submitterId: 'admin',
+      generatedAt: '2026-05-20T14:58:02.000Z',
+    }
+    const withFile = { ...claim, member_no: '46672601', hin: '46672601', prescription_file_url: 'https://example.test/rx.pdf' }
+
+    const normal = buildNhisClaimItExportPayload([withFile], options)
+    const without = buildNhisClaimItExportPayload([withFile], { ...options, exportWithoutPrescriptionAttachments: true })
+    const directSubmit = buildNhisClaimItExportPayload([withFile], {
+      ...options,
+      exportWithoutPrescriptionAttachments: true,
+      directSubmit: true,
+      format: 'json',
+    })
+
+    expect(normal.claims[0].prescriptionAttachment).not.toBeNull()
+    expect(without.claims[0].prescriptionAttachment).toBeNull()
+    expect(directSubmit.claims[0].prescriptionAttachment).not.toBeNull()
   })
 
   it('exports Ghana Card-linked members with 10-digit HIN as member number and blank card serial', async () => {

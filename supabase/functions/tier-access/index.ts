@@ -4198,6 +4198,8 @@ const mapNhiaSettingsRow = async (row: Record<string, unknown> | null, includeCr
     claimsOfficerName: row.claims_officer_name || '',
     admissionPaymentOption: row.admission_payment_option || 'nhis_pays_admission',
     claimitValidationEnabled: row.claimit_validation_enabled !== false,
+    exportWithoutPrescriptionAttachments: row.export_without_prescription_attachments === true,
+    export_without_prescription_attachments: row.export_without_prescription_attachments === true,
     claimsOfficerSignatureUrl: row.claims_officer_signature_url || '',
     submitterId: row.submitter_id || '',
     nhiaApiMode: row.nhia_api_mode || row.integration_mode || 'claimit_export',
@@ -4399,6 +4401,67 @@ const getNhiaApiSettings = async (
     credentialMode: settings?.credentialMode,
   })
   return settings
+}
+
+// One pharmacy-wide switch: export NHIS claims without prescription files. Changes only this
+// column (on the pharmacy's default row and any branch rows), never the NHIA credentials.
+const setClaimExportSetting = async (
+  adminClient: ReturnType<typeof createAdminClient>,
+  requesterProfile: RequesterProfile,
+  organizationId: string,
+  payload: Record<string, unknown>
+) => {
+  requireRole(
+    requesterProfile,
+    ['pharmacist'],
+    'Only an admin or pharmacist can change the claim export setting.'
+  )
+  if (typeof payload.exportWithoutPrescriptionAttachments !== 'boolean') {
+    throw new Error('Choose on or off for exporting claims without prescription files.')
+  }
+  const enabled = payload.exportWithoutPrescriptionAttachments
+  const now = new Date().toISOString()
+  const previous = await fetchNhiaSettingsRow(adminClient, organizationId)
+  const wasEnabled = previous?.export_without_prescription_attachments === true
+
+  const { error: defaultRowError } = await adminClient
+    .from('nhia_configuration')
+    .upsert(
+      {
+        organization_id: organizationId,
+        branch_id: null,
+        export_without_prescription_attachments: enabled,
+        is_active: true,
+        updated_by: requesterProfile.id,
+        updated_at: now,
+        ...(previous?.id ? {} : { created_by: requesterProfile.id }),
+      },
+      { onConflict: 'organization_id,branch_id' }
+    )
+  if (defaultRowError) throw defaultRowError
+
+  const { error: branchRowsError } = await adminClient
+    .from('nhia_configuration')
+    .update({
+      export_without_prescription_attachments: enabled,
+      updated_by: requesterProfile.id,
+      updated_at: now,
+    })
+    .eq('organization_id', organizationId)
+    .not('branch_id', 'is', null)
+  if (branchRowsError) throw branchRowsError
+
+  await tryWriteTierAuditEvent(adminClient, requesterProfile, organizationId, {
+    eventType: 'nhia.claim_export_setting.changed',
+    entityType: 'nhia_configuration',
+    action: 'update',
+    details: {
+      export_without_prescription_attachments: enabled,
+      previous: wasEnabled,
+    },
+  })
+
+  return { exportWithoutPrescriptionAttachments: enabled }
 }
 
 const saveNhiaApiSettings = async (
@@ -6978,6 +7041,10 @@ Deno.serve(async (request) => {
 
     if (action === 'save_nhia_api_settings') {
       return json(await saveNhiaApiSettings(adminClient, requesterProfile, organizationId, payload))
+    }
+
+    if (action === 'set_claim_export_setting') {
+      return json(await setClaimExportSetting(adminClient, requesterProfile, organizationId, payload))
     }
 
     if (action === 'remove_nhia_api_credentials') {
