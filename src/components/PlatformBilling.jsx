@@ -96,7 +96,6 @@ export default function PlatformBilling({ standalone = false }) {
     {error && <p role="alert">{error} <button disabled={busy} onClick={() => run()}>Retry</button></p>}
     {message && <p role="status">{message}</p>}
     {open && <>
-      {platform && data && <BillingCollections data={data} />}
       <div className="billing-stats">
         <div><span>Total outstanding</span><strong>{money(outstanding)}</strong></div>
         <div><span>Awaiting confirmation</span><strong>{money(pending.reduce((sum, p) => sum + Number(p.amount), 0))}</strong></div>
@@ -114,48 +113,6 @@ export default function PlatformBilling({ standalone = false }) {
         <button className="billing-primary" disabled={busy || !data || !facility}>{busy ? 'Saving...' : 'Save monthly charge'}</button>
         <small>Existing invoices keep their original amount. For existing plans, the first billing month stays unchanged.</small>
       </form></div>}
-      {platform && <BillingArrears key={facility} facility={selected} onSaved={setData} />}
-      {platform && <details className="billing-plan"><summary>Record one-time onboarding fee</summary>
-        <p>Facility: <strong>{selected?.name || 'Select a facility above'}</strong>. This fee is separate from monthly subscriptions and does not extend subscription coverage.</p>
-        {onboardingInvoice ? <p role="status">An onboarding invoice already exists for {money(onboardingInvoice.amount)} ({onboardingInvoice.paid_at ? 'paid' : 'unpaid'}). Use its invoice below to record payment or correct its amount. Select All invoices to see it.</p> : <form className="billing-form" onSubmit={e => {
-          e.preventDefault(); const values = new FormData(e.currentTarget)
-          void run('onboarding', { organization_id: facility, amount: values.get('amount'), due_on: values.get('due_on'), received_on: onboardingPaid ? values.get('received_on') : null, reference: values.get('reference'), note: values.get('note') })
-        }}>
-          <label>Onboarding fee (GHS)<input name="amount" type="number" min="0.01" step="0.01" required /></label>
-          <label>Onboarding due date<input name="due_on" type="date" required /></label>
-          <label className="billing-confirm"><input type="checkbox" checked={onboardingPaid} onChange={e => setOnboardingPaid(e.target.checked)} />Already received this fee</label>
-          {onboardingPaid && <>
-            <label>Onboarding payment date<input name="received_on" type="date" max={new Date().toISOString().slice(0, 10)} required /></label>
-            <label>Onboarding receipt reference<input name="reference" minLength="4" maxLength="100" required /></label>
-            <label>Onboarding verification note<input name="note" maxLength="500" required /></label>
-            <label className="billing-confirm"><input type="checkbox" required />I verified this onboarding payment was received.</label>
-          </>}
-          {error && <p role="alert">{error}</p>}
-          {message && <p role="status">{message}</p>}
-          <button className="billing-primary" disabled={busy || !facility || invoices.some(i => i.organization_id === facility && i.kind === 'onboarding')}>Save onboarding fee</button>
-          <small>One onboarding fee per facility. Outstanding fees appear below for payment submission and confirmation.</small>
-        </form>}
-      </details>}
-      {platform && <details className="billing-plan"><summary>Record a payment already received</summary>
-        <p>Record verified past payments for the selected facility. Only the months you enter are marked paid; missing months are not automatically billed. Set the ongoing monthly plan separately above.</p>
-        <form className="billing-form" onChange={() => setHistoryResult(null)} onSubmit={e => {
-          e.preventDefault(); const form = new FormData(e.currentTarget)
-          void run('record_history', { organization_id: facility, first_month: `${form.get('history_year')}-${form.get('history_month')}-01`, months: Number(form.get('months')), monthly_amount: form.get('monthly_amount'), received_on: form.get('received_on'), reference: form.get('reference'), note: form.get('note') })
-        }}>
-          <p className="billing-history-facility">Facility: <strong>{selected?.name || 'Select a facility above first'}</strong></p>
-          <label>First year covered<select name="history_year" defaultValue="" required><option value="">Select year</option>{Array.from({ length: new Date().getUTCFullYear() - 1999 }, (_, n) => new Date().getUTCFullYear() - n).map(year => <option key={year}>{year}</option>)}</select></label>
-          <label>First month covered<select name="history_month" defaultValue="" required><option value="">Select month</option>{Array.from({ length: 12 }, (_, n) => String(n + 1).padStart(2, '0')).map(month => <option key={month} value={month}>{monthLabel(`2020-${month}`).split(' ')[0]}</option>)}</select></label>
-          <label>Number of months covered<input name="months" type="number" min="1" max="120" value={historyMonths} onChange={e => setHistoryMonths(e.target.value)} required /></label>
-          <label>Amount paid per month (GHS)<input name="monthly_amount" type="number" min="0.01" step="0.01" value={historyAmount} onChange={e => setHistoryAmount(e.target.value)} required /></label>
-          <label>Payment received on<input name="received_on" type="date" min="2000-01-01" max={new Date().toISOString().slice(0, 10)} required /></label>
-          <label>Transaction or receipt reference<input name="reference" minLength="4" maxLength="100" required /></label>
-          <label>Verification note<input name="note" maxLength="500" placeholder="e.g. Matched to MoMo statement" required /></label>
-          <p className="billing-history-facility">Total receipt: <strong>{money(Number(historyMonths) * Number(historyAmount))}</strong>. Use separate entries when monthly amounts differ.</p>
-          <label className="billing-confirm"><input type="checkbox" required />I verified this receipt and the months covered. The total received equals the monthly amount multiplied by the number of months.</label>
-          {historyResult && <p className="billing-history-facility" role={historyResult.saved ? 'status' : 'alert'}>{historyResult.text}</p>}
-          <button className="billing-primary" disabled={busy || !facility || historyResult?.saved}>{busy ? 'Saving payment...' : historyResult?.saved ? 'Payment recorded' : 'Record confirmed payment'}</button>
-        </form>
-      </details>}
       {platform && facility && data && <BillingMultiReceipt invoices={invoices.filter(i => i.organization_id === facility)} payments={payments} busy={busy} error={error} onSave={payload => run('receive_invoices', payload)} />}
       {!platform && data && <div className="billing-recipient"><span className="billing-eyebrow">PAY WITH MOBILE MONEY</span><h3>{data.recipient.number}</h3><strong>{data.recipient.name}</strong><p>Send the exact invoice amount, using its invoice reference. Then enter your MoMo transaction ID below. Your payment stays pending until confirmed.</p></div>}
       <div className="billing-invoice-heading"><h3>Invoices {platform && selected ? `for ${selected.name}` : ''}</h3><label>Show<select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All invoices</option><option value="unpaid">Outstanding</option><option value="pending">Awaiting confirmation</option><option value="paid">Paid</option></select></label></div>
@@ -211,7 +168,52 @@ export default function PlatformBilling({ standalone = false }) {
           </div>)}
         </article>
       })}
+      {platform && <details className="billing-more"><summary>More ways to record money (onboarding fee, earlier payments, previous charges)</summary>
+      {platform && <BillingArrears key={facility} facility={selected} onSaved={setData} />}
+      {platform && <details className="billing-plan"><summary>Record one-time onboarding fee</summary>
+        <p>Facility: <strong>{selected?.name || 'Select a facility above'}</strong>. This fee is separate from monthly subscriptions and does not extend subscription coverage.</p>
+        {onboardingInvoice ? <p role="status">An onboarding invoice already exists for {money(onboardingInvoice.amount)} ({onboardingInvoice.paid_at ? 'paid' : 'unpaid'}). Use its invoice below to record payment or correct its amount. Select All invoices to see it.</p> : <form className="billing-form" onSubmit={e => {
+          e.preventDefault(); const values = new FormData(e.currentTarget)
+          void run('onboarding', { organization_id: facility, amount: values.get('amount'), due_on: values.get('due_on'), received_on: onboardingPaid ? values.get('received_on') : null, reference: values.get('reference'), note: values.get('note') })
+        }}>
+          <label>Onboarding fee (GHS)<input name="amount" type="number" min="0.01" step="0.01" required /></label>
+          <label>Onboarding due date<input name="due_on" type="date" required /></label>
+          <label className="billing-confirm"><input type="checkbox" checked={onboardingPaid} onChange={e => setOnboardingPaid(e.target.checked)} />Already received this fee</label>
+          {onboardingPaid && <>
+            <label>Onboarding payment date<input name="received_on" type="date" max={new Date().toISOString().slice(0, 10)} required /></label>
+            <label>Onboarding receipt reference<input name="reference" minLength="4" maxLength="100" required /></label>
+            <label>Onboarding verification note<input name="note" maxLength="500" required /></label>
+            <label className="billing-confirm"><input type="checkbox" required />I verified this onboarding payment was received.</label>
+          </>}
+          {error && <p role="alert">{error}</p>}
+          {message && <p role="status">{message}</p>}
+          <button className="billing-primary" disabled={busy || !facility || invoices.some(i => i.organization_id === facility && i.kind === 'onboarding')}>Save onboarding fee</button>
+          <small>One onboarding fee per facility. Outstanding fees appear below for payment submission and confirmation.</small>
+        </form>}
+      </details>}
+      {platform && <details className="billing-plan"><summary>Record a payment already received</summary>
+        <p>Record verified past payments for the selected facility. Only the months you enter are marked paid; missing months are not automatically billed. Set the ongoing monthly plan separately above.</p>
+        <form className="billing-form" onChange={() => setHistoryResult(null)} onSubmit={e => {
+          e.preventDefault(); const form = new FormData(e.currentTarget)
+          void run('record_history', { organization_id: facility, first_month: `${form.get('history_year')}-${form.get('history_month')}-01`, months: Number(form.get('months')), monthly_amount: form.get('monthly_amount'), received_on: form.get('received_on'), reference: form.get('reference'), note: form.get('note') })
+        }}>
+          <p className="billing-history-facility">Facility: <strong>{selected?.name || 'Select a facility above first'}</strong></p>
+          <label>First year covered<select name="history_year" defaultValue="" required><option value="">Select year</option>{Array.from({ length: new Date().getUTCFullYear() - 1999 }, (_, n) => new Date().getUTCFullYear() - n).map(year => <option key={year}>{year}</option>)}</select></label>
+          <label>First month covered<select name="history_month" defaultValue="" required><option value="">Select month</option>{Array.from({ length: 12 }, (_, n) => String(n + 1).padStart(2, '0')).map(month => <option key={month} value={month}>{monthLabel(`2020-${month}`).split(' ')[0]}</option>)}</select></label>
+          <label>Number of months covered<input name="months" type="number" min="1" max="120" value={historyMonths} onChange={e => setHistoryMonths(e.target.value)} required /></label>
+          <label>Amount paid per month (GHS)<input name="monthly_amount" type="number" min="0.01" step="0.01" value={historyAmount} onChange={e => setHistoryAmount(e.target.value)} required /></label>
+          <label>Payment received on<input name="received_on" type="date" min="2000-01-01" max={new Date().toISOString().slice(0, 10)} required /></label>
+          <label>Transaction or receipt reference<input name="reference" minLength="4" maxLength="100" required /></label>
+          <label>Verification note<input name="note" maxLength="500" placeholder="e.g. Matched to MoMo statement" required /></label>
+          <p className="billing-history-facility">Total receipt: <strong>{money(Number(historyMonths) * Number(historyAmount))}</strong>. Use separate entries when monthly amounts differ.</p>
+          <label className="billing-confirm"><input type="checkbox" required />I verified this receipt and the months covered. The total received equals the monthly amount multiplied by the number of months.</label>
+          {historyResult && <p className="billing-history-facility" role={historyResult.saved ? 'status' : 'alert'}>{historyResult.text}</p>}
+          <button className="billing-primary" disabled={busy || !facility || historyResult?.saved}>{busy ? 'Saving payment...' : historyResult?.saved ? 'Payment recorded' : 'Record confirmed payment'}</button>
+        </form>
+      </details>}
+      </details>}
       <button disabled={busy} onClick={() => run()}>Refresh billing</button>
+      {platform && data && <BillingCollections data={data} />}
     </>}
   </section>
 }
