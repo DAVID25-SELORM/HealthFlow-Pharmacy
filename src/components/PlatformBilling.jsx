@@ -8,6 +8,13 @@ import BillingArrears from './BillingArrears'
 import BillingMultiReceipt from './BillingMultiReceipt'
 
 const money = value => `GHS ${Number(value || 0).toFixed(2)}`
+// A receipt number can be used only once. The database says so in its own words; say it in ours.
+const billingErrorText = (failure, action) => {
+  const reused = failure.code === '23505' && /transaction_reference/.test(`${failure.message} ${failure.details || ''}`)
+  if (!reused) return failure.message || 'Unable to load billing. Please retry.'
+  if (action === 'submit') return 'This MoMo transaction ID has already been used. Check the ID on your MoMo message. Nothing was saved.'
+  return 'This receipt number has already been used on another payment. Check Paid invoices first. If one receipt covers several months, use "Record a payment already received". Nothing was saved.'
+}
 const monthLabel = value => new Date(`${value}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 function BillingMonthPicker() {
@@ -42,13 +49,14 @@ export default function PlatformBilling({ standalone = false }) {
   const [open, setOpen] = useState(standalone)
   const [message, setMessage] = useState('')
   const [historyResult, setHistoryResult] = useState(null)
+  const [invoiceError, setInvoiceError] = useState(null)
   const [facility, setFacility] = useState('')
   const [filter, setFilter] = useState('all')
   const [onboardingPaid, setOnboardingPaid] = useState(false)
   const [historyMonths, setHistoryMonths] = useState('1')
   const [historyAmount, setHistoryAmount] = useState('')
   const run = useCallback(async (action = 'list', payload = {}) => {
-    setBusy(true); setError(''); setMessage('')
+    setBusy(true); setError(''); setMessage(''); setInvoiceError(null)
     if (action === 'record_history') setHistoryResult(null)
     try {
       const endpoints = { onboarding: 'platform_billing_onboarding', record_history: 'platform_billing_record_history', receive_invoice: 'platform_billing_receive_invoice', receive_invoices: 'platform_billing_receive_invoices', correct_invoice: 'platform_billing_correct_invoice' }
@@ -58,8 +66,9 @@ export default function PlatformBilling({ standalone = false }) {
       if (action === 'record_history') setHistoryResult({ saved: true, text: `Payment recorded successfully. ${money(Number(payload.monthly_amount) * payload.months)} received on ${payload.received_on}, covering ${payload.months} month(s) from ${payload.first_month.slice(0, 7)}. Reference: ${payload.reference}. Do not submit this receipt again.` })
       if (action !== 'list') setMessage(action === 'submit' ? 'Payment submitted. Awaiting confirmation; do not pay this invoice again.' : 'Billing updated.')
     } catch (failure) {
-      const text = failure.message || 'Unable to load billing. Please retry.'
+      const text = billingErrorText(failure, action)
       setError(text)
+      if (payload.invoice_id) setInvoiceError({ id: payload.invoice_id, text })
       if (action === 'record_history') setHistoryResult({ saved: false, text })
     }
     finally { setBusy(false) }
@@ -100,8 +109,8 @@ export default function PlatformBilling({ standalone = false }) {
       }}>
         <label className="billing-facility-field">Facility<select name="facility" value={facility} onChange={e => setFacility(e.target.value)} required><option value="">Select facility</option>{data?.facilities.map(f => <option key={f.id} value={f.id}>{f.name}{f.amount ? ` - ${money(f.amount)}/month` : ''}</option>)}</select></label>
         <label>Monthly amount (GHS)<input key={`amount-${facility}-${selected?.amount}`} name="amount" type="number" min="0.01" step="0.01" defaultValue={selected?.amount || ''} placeholder="e.g. 250.00" required /></label>
-        {selected?.starts_on ? <div className="billing-saved-start"><strong>First billing month</strong><p>{monthLabel(selected.starts_on.slice(0, 7))}</p><small>Already saved. Updating the charge does not change this start month.</small></div> : <BillingMonthPicker key={facility} />}
         <label>Due day (1-28)<input key={`day-${facility}-${selected?.due_day}`} name="day" type="number" min="1" max="28" defaultValue={selected?.due_day || 5} required /></label>
+        {selected?.starts_on ? <div className="billing-saved-start"><strong>First billing month</strong><p>{monthLabel(selected.starts_on.slice(0, 7))}</p><small>Already saved. Updating the charge does not change this start month.</small></div> : <BillingMonthPicker key={facility} />}
         <button className="billing-primary" disabled={busy || !data || !facility}>{busy ? 'Saving...' : 'Save monthly charge'}</button>
         <small>Existing invoices keep their original amount. For existing plans, the first billing month stays unchanged.</small>
       </form></div>}
@@ -187,6 +196,7 @@ export default function PlatformBilling({ standalone = false }) {
             <label>MoMo transaction ID<input name="reference" minLength="4" maxLength="100" required /></label>
             <button className="billing-primary" disabled={busy}>I have paid {money(i.amount)}</button>
           </form>}
+          {invoiceError?.id === i.id && <p role="alert">{invoiceError.text}</p>}
           {history.map(p => <div key={p.id} className="billing-payment">
             <p>Transaction <strong>{p.receipt_reference || p.transaction_reference}</strong>: {p.status}{p.received_on ? ` - Received ${p.received_on}` : ''}{p.review_note ? ` - ${p.review_note}` : ''}{p.reviewed_at ? ` (${new Date(p.reviewed_at).toLocaleDateString()})` : ''}</p>
             {platform && p.status === 'pending' && <form className="billing-form" onSubmit={e => {

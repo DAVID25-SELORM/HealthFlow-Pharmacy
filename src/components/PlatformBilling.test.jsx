@@ -47,6 +47,21 @@ describe('billing panel', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save payment for 2 invoice(s)' }))
   await waitFor(() => expect(supabase.rpc).toHaveBeenCalledWith('platform_billing_receive_invoices', { p_data: { invoices: [{ invoice_id: 'invoice', expected_amount: 250 }, { invoice_id: 'invoice2', expected_amount: 250 }], received_on: '2026-11-06', reference: 'CHQ-9999', note: 'Cheque seen' } }))
  })
+ it('explains a reused receipt number beside the invoice instead of showing database wording', async () => {
+  supabase.rpc.mockImplementation(async name => name === 'platform_billing_receive_invoice'
+   ? { error: { code: '23505', message: 'duplicate key value violates unique constraint "platform_subscription_payments_transaction_reference_key"' } }
+   : { data })
+  await open()
+  fireEvent.click(screen.getByText('Record received payment'))
+  fireEvent.change(screen.getByLabelText('Actual payment date'), { target: { value: '2026-10-05' } })
+  fireEvent.change(screen.getByLabelText('Receipt / cheque number'), { target: { value: 'CHQ-1234' } })
+  fireEvent.change(screen.getByLabelText('Payment verification note'), { target: { value: 'Cheque seen' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: /I verified that this payment/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save received payment' }))
+  const invoice = screen.getByRole('article')
+  await waitFor(() => expect(invoice).toHaveTextContent('This receipt number has already been used'))
+  expect(screen.queryByText(/duplicate key/)).not.toBeInTheDocument()
+ })
  it('offers a visible month calendar and submits the chosen month', async () => {
   supabase.rpc.mockResolvedValue({ data: { ...data, facilities: [{ id: 'org', name: 'Test Pharmacy' }] } })
   await open()
