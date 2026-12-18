@@ -26,8 +26,9 @@
 .billing-form { display:flex; flex-wrap:wrap; gap:1rem; margin:1rem 0; align-items:flex-end; }
 .billing-form label { display:flex; flex:1 1 180px; min-width:0; flex-direction:column; gap:.45rem; font-size:.8rem; font-weight:600; }
 .platform-billing input:not([type=checkbox]),.platform-billing select { width:100%; min-width:0; max-width:100%; padding:.65rem .75rem; border:1px solid #b8cbd0; border-radius:8px; background:#fff; color:#20343d; font:inherit; min-height:42px; }
-.billing-plan-form { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start; }
-.billing-plan-form .billing-facility-field { grid-column:1/-1; }
+.billing-plan-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; column-gap:1.5rem; }
+/* Computer and tablet: boxes to fill in (and Save) on the left, the billing month beside them. */
+@media(min-width:641px) { .billing-plan-form>* { grid-column:1; } .billing-plan-form>.billing-month-picker,.billing-plan-form>.billing-saved-start { grid-column:2; grid-row:1/span 4; } }
 .billing-form>small { width:100%; grid-column:1/-1; }
 .billing-form small { font-weight:400; color:#596d77; line-height:1.5; }
 .billing-plan-form button { justify-self:start; }
@@ -55,8 +56,8 @@
 .billing-month-picker legend,.billing-saved-start>strong { font-size:.8rem; font-weight:600; }
 .billing-month-picker>label { flex-direction:row; align-items:center; justify-content:space-between; }
 .billing-month-picker>label select { width:auto; }
-.billing-month-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.35rem; margin:.75rem 0; }
-.billing-month-grid button { padding:.5rem .2rem; min-height:38px; }
+.billing-month-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.35rem; margin:.75rem 0; }
+.billing-month-grid button { width:100%; justify-content:center; padding:.5rem .2rem; min-height:38px; }
 .billing-month-grid button[aria-pressed=true] { background:#147d6c; color:white; border-color:#147d6c; }
 .billing-month-grid button:disabled { cursor:not-allowed; background:#f5f5f5; color:#65727a; opacity:.5; }
 .billing-saved-start { border:1px solid #dce9e4; border-radius:8px; padding:.75rem; }

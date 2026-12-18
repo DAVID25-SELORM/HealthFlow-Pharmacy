@@ -99,8 +99,8 @@ export default function PlatformBilling({ standalone = false }) {
       }}>
         <label className="billing-facility-field">Facility<select name="facility" value={facility} onChange={e => setFacility(e.target.value)} required><option value="">Select facility</option>{data?.facilities.map(f => <option key={f.id} value={f.id}>{f.name}{f.amount ? ` - ${money(f.amount)}/month` : ''}</option>)}</select></label>
         <label>Monthly amount (GHS)<input key={`amount-${facility}-${selected?.amount}`} name="amount" type="number" min="0.01" step="0.01" defaultValue={selected?.amount || ''} placeholder="e.g. 250.00" required /></label>
-        {selected?.starts_on ? <div className="billing-saved-start"><strong>First billing month</strong><p>{monthLabel(selected.starts_on.slice(0, 7))}</p><small>Already saved. Updating the charge does not change this start month.</small></div> : <BillingMonthPicker key={facility} />}
         <label>Due day (1-28)<input key={`day-${facility}-${selected?.due_day}`} name="day" type="number" min="1" max="28" defaultValue={selected?.due_day || 5} required /></label>
+        {selected?.starts_on ? <div className="billing-saved-start"><strong>First billing month</strong><p>{monthLabel(selected.starts_on.slice(0, 7))}</p><small>Already saved. Updating the charge does not change this start month.</small></div> : <BillingMonthPicker key={facility} />}
         <button className="billing-primary" disabled={busy || !data || !facility}>{busy ? 'Saving...' : 'Save monthly charge'}</button>
         <small>Existing invoices keep their original amount. For existing plans, the first billing month stays unchanged.</small>
       </form></div>}
