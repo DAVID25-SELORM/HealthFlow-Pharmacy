@@ -4200,6 +4200,8 @@ const mapNhiaSettingsRow = async (row: Record<string, unknown> | null, includeCr
     claimitValidationEnabled: row.claimit_validation_enabled !== false,
     exportWithoutPrescriptionAttachments: row.export_without_prescription_attachments === true,
     export_without_prescription_attachments: row.export_without_prescription_attachments === true,
+    hideFacilityNameInRefillAlerts: row.hide_facility_name_in_refill_alerts === true,
+    hide_facility_name_in_refill_alerts: row.hide_facility_name_in_refill_alerts === true,
     claimsOfficerSignatureUrl: row.claims_officer_signature_url || '',
     submitterId: row.submitter_id || '',
     nhiaApiMode: row.nhia_api_mode || row.integration_mode || 'claimit_export',
@@ -4401,6 +4403,67 @@ const getNhiaApiSettings = async (
     credentialMode: settings?.credentialMode,
   })
   return settings
+}
+
+// One pharmacy-wide switch: keep this pharmacy's name out of other pharmacies' refill alerts (and hide
+// theirs from this pharmacy). Changes only this column, never the NHIA credentials.
+const setFacilityNamePrivacy = async (
+  adminClient: ReturnType<typeof createAdminClient>,
+  requesterProfile: RequesterProfile,
+  organizationId: string,
+  payload: Record<string, unknown>
+) => {
+  requireRole(
+    requesterProfile,
+    ['pharmacist'],
+    'Only an admin or pharmacist can change the pharmacy name privacy setting.'
+  )
+  if (typeof payload.hideFacilityNameInRefillAlerts !== 'boolean') {
+    throw new Error('Choose on or off for keeping the pharmacy name private.')
+  }
+  const enabled = payload.hideFacilityNameInRefillAlerts
+  const now = new Date().toISOString()
+  const previous = await fetchNhiaSettingsRow(adminClient, organizationId)
+  const wasEnabled = previous?.hide_facility_name_in_refill_alerts === true
+
+  const { error: defaultRowError } = await adminClient
+    .from('nhia_configuration')
+    .upsert(
+      {
+        organization_id: organizationId,
+        branch_id: null,
+        hide_facility_name_in_refill_alerts: enabled,
+        is_active: true,
+        updated_by: requesterProfile.id,
+        updated_at: now,
+        ...(previous?.id ? {} : { created_by: requesterProfile.id }),
+      },
+      { onConflict: 'organization_id,branch_id' }
+    )
+  if (defaultRowError) throw defaultRowError
+
+  const { error: branchRowsError } = await adminClient
+    .from('nhia_configuration')
+    .update({
+      hide_facility_name_in_refill_alerts: enabled,
+      updated_by: requesterProfile.id,
+      updated_at: now,
+    })
+    .eq('organization_id', organizationId)
+    .not('branch_id', 'is', null)
+  if (branchRowsError) throw branchRowsError
+
+  await tryWriteTierAuditEvent(adminClient, requesterProfile, organizationId, {
+    eventType: 'nhia.facility_name_privacy.changed',
+    entityType: 'nhia_configuration',
+    action: 'update',
+    details: {
+      hide_facility_name_in_refill_alerts: enabled,
+      previous: wasEnabled,
+    },
+  })
+
+  return { hideFacilityNameInRefillAlerts: enabled }
 }
 
 // One pharmacy-wide switch: export NHIS claims without prescription files. Changes only this
@@ -7045,6 +7108,10 @@ Deno.serve(async (request) => {
 
     if (action === 'set_claim_export_setting') {
       return json(await setClaimExportSetting(adminClient, requesterProfile, organizationId, payload))
+    }
+
+    if (action === 'set_facility_name_privacy') {
+      return json(await setFacilityNamePrivacy(adminClient, requesterProfile, organizationId, payload))
     }
 
     if (action === 'remove_nhia_api_credentials') {
