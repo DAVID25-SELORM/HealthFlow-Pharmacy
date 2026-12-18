@@ -2019,7 +2019,7 @@ const Settings = () => {
         <FacilityNamePrivacySetting />
 
         {isAdmin && organization && (
-          <div className="settings-card sg-facility">
+          <div className="settings-card settings-card--row sg-facility">
             <div className="card-icon">
               <Globe size={24} />
             </div>
@@ -2086,7 +2086,7 @@ const Settings = () => {
         )}
 
         {isAdmin && (
-          <div className="settings-card sg-branches">
+          <div className="settings-card settings-card--row sg-branches">
             <div className="card-icon">
               <GitBranch size={24} />
             </div>
@@ -2116,7 +2116,7 @@ const Settings = () => {
         )}
 
         {isAdmin && (
-          <div className="settings-card settings-backup-card sg-data">
+          <div className="settings-card settings-card--full settings-backup-card sg-data">
             <div className="card-icon">
               <Database size={24} />
             </div>
@@ -2301,7 +2301,7 @@ const Settings = () => {
         )}
 
         {isAdmin && (
-          <div className="settings-card settings-payment-card sg-integrations">
+          <div className="settings-card settings-card--full settings-payment-card sg-integrations">
             <div className="card-icon">
               <CreditCard size={24} />
             </div>
@@ -2457,7 +2457,7 @@ const Settings = () => {
         )}
 
         {isAdmin && organization?.can_use_nhis && (
-          <div className="settings-card sg-integrations">
+          <div className="settings-card settings-card--full sg-integrations">
             <div className="card-icon">
               <KeyRound size={24} />
             </div>
@@ -3239,7 +3239,7 @@ const Settings = () => {
         )}
 
         {isAdmin && (
-          <div className="settings-card branch-card sg-branches">
+          <div className="settings-card settings-card--full branch-card sg-branches">
             <div className="card-icon">
               <Lock size={24} />
             </div>
@@ -3379,7 +3379,7 @@ const Settings = () => {
         )}
 
         {isAdmin && (
-          <div className="settings-card branch-card sg-branches">
+          <div className="settings-card settings-card--full branch-card sg-branches">
             <div className="card-icon">
               <GitBranch size={24} />
             </div>
@@ -3559,7 +3559,7 @@ const Settings = () => {
         )}
 
         {isAdmin && (
-          <div className="settings-card settings-staff-onboarding-card sg-staff">
+          <div className="settings-card settings-card--full settings-staff-onboarding-card sg-staff">
             <div className="card-icon">
               <UserPlus size={24} />
             </div>
@@ -3740,7 +3740,7 @@ const Settings = () => {
           </div>
         )}
 
-        <div className="settings-card settings-offline-pin-card sg-account" id="offline-access">
+        <div className="settings-card settings-card--row settings-offline-pin-card sg-account" id="offline-access">
           <div className="card-icon">
             <KeyRound size={24} />
           </div>
@@ -3790,7 +3790,7 @@ const Settings = () => {
         </div>
 
         {isAdmin && (
-          <div className="settings-card settings-user-management-card sg-staff">
+          <div className="settings-card settings-card--full settings-user-management-card sg-staff">
             <div className="card-icon">
               <User size={24} />
             </div>
@@ -4099,7 +4099,7 @@ const Settings = () => {
           </div>
         )}
 
-        <div className="settings-card sg-account">
+        <div className="settings-card settings-card--row sg-account">
           <div className="card-icon">
             <Bell size={24} />
           </div>
@@ -4110,7 +4110,7 @@ const Settings = () => {
           </p>
         </div>
 
-        <div className="settings-card sg-account">
+        <div className="settings-card settings-card--row sg-account">
           <div className="card-icon">
             <Lock size={24} />
           </div>
@@ -4121,7 +4121,7 @@ const Settings = () => {
           <TwoStepSetup />
         </div>
 
-        <div className="settings-card sg-account">
+        <div className="settings-card settings-card--row sg-account">
           <div className="card-icon">
             <Palette size={24} />
           </div>
