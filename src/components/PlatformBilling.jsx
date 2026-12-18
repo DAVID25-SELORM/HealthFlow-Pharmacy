@@ -6,6 +6,7 @@ import '../styles/dashboardDesign.css'
 import BillingCollections from './BillingCollections'
 import BillingArrears from './BillingArrears'
 import BillingMultiReceipt from './BillingMultiReceipt'
+import BillingPayAhead from './BillingPayAhead'
 
 const money = value => `GHS ${Number(value || 0).toFixed(2)}`
 // A receipt number can be used only once. The database says so in its own words; say it in ours.
@@ -59,7 +60,7 @@ export default function PlatformBilling({ standalone = false }) {
     setBusy(true); setError(''); setMessage(''); setInvoiceError(null)
     if (action === 'record_history') setHistoryResult(null)
     try {
-      const endpoints = { onboarding: 'platform_billing_onboarding', record_history: 'platform_billing_record_history', receive_invoice: 'platform_billing_receive_invoice', receive_invoices: 'platform_billing_receive_invoices', correct_invoice: 'platform_billing_correct_invoice' }
+      const endpoints = { onboarding: 'platform_billing_onboarding', record_history: 'platform_billing_record_history', receive_invoice: 'platform_billing_receive_invoice', receive_invoices: 'platform_billing_receive_invoices', prepay: 'platform_billing_prepay', correct_invoice: 'platform_billing_correct_invoice' }
       const { data: result, error: failure } = await supabase.rpc(endpoints[action] || 'platform_billing', endpoints[action] ? { p_data: payload } : { p_action: action, p_data: payload })
       if (failure) throw failure
       setData(result)
@@ -114,6 +115,7 @@ export default function PlatformBilling({ standalone = false }) {
         <small>Existing invoices keep their original amount. For existing plans, the first billing month stays unchanged.</small>
       </form></div>}
       {platform && facility && data && <BillingMultiReceipt invoices={invoices.filter(i => i.organization_id === facility)} payments={payments} busy={busy} error={error} onSave={payload => run('receive_invoices', payload)} />}
+      {platform && facility && data && <BillingPayAhead facility={selected} invoices={invoices.filter(i => i.organization_id === facility)} busy={busy} error={error} onSave={payload => run('prepay', payload)} />}
       {!platform && data && <div className="billing-recipient"><span className="billing-eyebrow">PAY WITH MOBILE MONEY</span><h3>{data.recipient.number}</h3><strong>{data.recipient.name}</strong><p>Send the exact invoice amount, using its invoice reference. Then enter your MoMo transaction ID below. Your payment stays pending until confirmed.</p></div>}
       <div className="billing-invoice-heading"><h3>Invoices {platform && selected ? `for ${selected.name}` : ''}</h3><label>Show<select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All invoices</option><option value="unpaid">Outstanding</option><option value="pending">Awaiting confirmation</option><option value="paid">Paid</option></select></label></div>
       {!visibleInvoices.length && <div className="billing-empty"><strong>{busy ? 'Loading invoices...' : 'No invoices to show'}</strong><p>{platform ? 'Configure a monthly charge above, or choose another invoice filter.' : 'Your invoices will appear here once your facility billing plan begins.'}</p></div>}
