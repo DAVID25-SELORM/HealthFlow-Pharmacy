@@ -5,6 +5,7 @@ import './PlatformBilling.css'
 import '../styles/dashboardDesign.css'
 import BillingCollections from './BillingCollections'
 import BillingArrears from './BillingArrears'
+import BillingMultiReceipt from './BillingMultiReceipt'
 
 const money = value => `GHS ${Number(value || 0).toFixed(2)}`
 const monthLabel = value => new Date(`${value}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -50,7 +51,7 @@ export default function PlatformBilling({ standalone = false }) {
     setBusy(true); setError(''); setMessage('')
     if (action === 'record_history') setHistoryResult(null)
     try {
-      const endpoints = { onboarding: 'platform_billing_onboarding', record_history: 'platform_billing_record_history', receive_invoice: 'platform_billing_receive_invoice', correct_invoice: 'platform_billing_correct_invoice' }
+      const endpoints = { onboarding: 'platform_billing_onboarding', record_history: 'platform_billing_record_history', receive_invoice: 'platform_billing_receive_invoice', receive_invoices: 'platform_billing_receive_invoices', correct_invoice: 'platform_billing_correct_invoice' }
       const { data: result, error: failure } = await supabase.rpc(endpoints[action] || 'platform_billing', endpoints[action] ? { p_data: payload } : { p_action: action, p_data: payload })
       if (failure) throw failure
       setData(result)
@@ -146,6 +147,7 @@ export default function PlatformBilling({ standalone = false }) {
           <button className="billing-primary" disabled={busy || !facility || historyResult?.saved}>{busy ? 'Saving payment...' : historyResult?.saved ? 'Payment recorded' : 'Record confirmed payment'}</button>
         </form>
       </details>}
+      {platform && facility && data && <BillingMultiReceipt invoices={invoices.filter(i => i.organization_id === facility)} payments={payments} busy={busy} error={error} onSave={payload => run('receive_invoices', payload)} />}
       {!platform && data && <div className="billing-recipient"><span className="billing-eyebrow">PAY WITH MOBILE MONEY</span><h3>{data.recipient.number}</h3><strong>{data.recipient.name}</strong><p>Send the exact invoice amount, using its invoice reference. Then enter your MoMo transaction ID below. Your payment stays pending until confirmed.</p></div>}
       <div className="billing-invoice-heading"><h3>Invoices {platform && selected ? `for ${selected.name}` : ''}</h3><label>Show<select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All invoices</option><option value="unpaid">Outstanding</option><option value="pending">Awaiting confirmation</option><option value="paid">Paid</option></select></label></div>
       {!visibleInvoices.length && <div className="billing-empty"><strong>{busy ? 'Loading invoices...' : 'No invoices to show'}</strong><p>{platform ? 'Configure a monthly charge above, or choose another invoice filter.' : 'Your invoices will appear here once your facility billing plan begins.'}</p></div>}
