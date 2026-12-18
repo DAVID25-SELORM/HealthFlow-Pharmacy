@@ -58,7 +58,7 @@ export default function ClaimExportSetting() {
   }
 
   return (
-    <div className="settings-card sg-facility" id="claim-export">
+    <div className="settings-card settings-card--wide sg-facility" id="claim-export">
       <div className="card-icon">
         <Download size={24} />
       </div>

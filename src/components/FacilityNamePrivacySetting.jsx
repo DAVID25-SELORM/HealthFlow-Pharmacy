@@ -56,7 +56,7 @@ export default function FacilityNamePrivacySetting() {
   }
 
   return (
-    <div className="settings-card sg-facility" id="facility-name-privacy">
+    <div className="settings-card settings-card--wide sg-facility" id="facility-name-privacy">
       <div className="card-icon">
         <EyeOff size={24} />
       </div>
