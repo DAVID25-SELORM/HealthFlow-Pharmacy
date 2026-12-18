@@ -533,6 +533,8 @@ const NHIA_API_SETTINGS_CACHE_FIELDS = [
   'claimit_validation_enabled',
   'exportWithoutPrescriptionAttachments',
   'export_without_prescription_attachments',
+  'hideFacilityNameInRefillAlerts',
+  'hide_facility_name_in_refill_alerts',
   'submitterId',
   'submitter_id',
   'nhiaApiMode',

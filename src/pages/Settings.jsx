@@ -4,6 +4,7 @@ import { isSupabaseConfigured } from '../lib/supabase'
 import UpgradeGate from '../components/UpgradeGate'
 import TwoStepSetup from '../components/TwoStepSetup'
 import ClaimExportSetting from '../components/ClaimExportSetting'
+import FacilityNamePrivacySetting from '../components/FacilityNamePrivacySetting'
 import GhanaRegionSelect from '../components/GhanaRegionSelect'
 import {
   createStaffUser,
@@ -2014,6 +2015,8 @@ const Settings = () => {
         </div>
 
         <ClaimExportSetting />
+
+        <FacilityNamePrivacySetting />
 
         {isAdmin && organization && (
           <div className="settings-card sg-facility">
