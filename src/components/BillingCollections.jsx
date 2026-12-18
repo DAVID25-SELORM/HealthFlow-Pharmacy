@@ -9,7 +9,7 @@ export default function BillingCollections({ data }) {
   const url=URL.createObjectURL(new Blob(['\uFEFF'+collectionsCsv(report.rows)],{type:'text/csv;charset=utf-8;'}))
   const link=document.createElement('a');link.href=url;link.download=`billing-statement-${from || 'all'}-${to || 'dates'}.csv`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
- return <details className="billing-plan" open><summary>Collections and facility statements</summary>
+ return <details className="billing-plan"><summary>Collections and facility statements</summary>
   <div className="billing-form">
    <label>Statement facility<select value={facility} onChange={e=>setFacility(e.target.value)}><option value="">All facilities</option>{data.facilities?.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
    <label>From date<input type="date" value={from} onChange={e=>setFrom(e.target.value)} /></label>

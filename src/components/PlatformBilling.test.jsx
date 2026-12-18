@@ -17,6 +17,7 @@ describe('billing panel', () => {
  it('submits historical receipt details to the protected history endpoint', async () => {
   await open()
   fireEvent.change(screen.getByLabelText('Facility'), { target: { value: 'org' } })
+  fireEvent.click(screen.getByText(/More ways to record money/))
   fireEvent.click(screen.getByText('Record a payment already received'))
   fireEvent.change(screen.getByLabelText('First year covered'), { target: { value: '2020' } })
   fireEvent.change(screen.getByLabelText('First month covered'), { target: { value: '01' } })
@@ -111,6 +112,7 @@ it('offers payment entry for an existing onboarding invoice instead of a disable
  await screen.findByText(/GHS 3000.00 outstanding/)
  fireEvent.click(screen.getByRole('button', { name: 'View billing / Pay' }))
  fireEvent.change(screen.getByLabelText('Facility'), { target: { value: 'org' } })
+ fireEvent.click(screen.getByText(/More ways to record money/))
  fireEvent.click(screen.getByText('Record one-time onboarding fee'))
  expect(screen.getByText(/An onboarding invoice already exists/)).toBeVisible()
  expect(screen.queryByRole('button', { name: 'Save onboarding fee' })).not.toBeInTheDocument()
