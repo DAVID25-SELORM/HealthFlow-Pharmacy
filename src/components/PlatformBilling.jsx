@@ -7,6 +7,7 @@ import BillingCollections from './BillingCollections'
 import BillingArrears from './BillingArrears'
 import BillingMultiReceipt from './BillingMultiReceipt'
 import BillingPayAhead from './BillingPayAhead'
+import BillingUsage from './BillingUsage'
 
 const money = value => `GHS ${Number(value || 0).toFixed(2)}`
 // A receipt number can be used only once. The database says so in its own words; say it in ours.
@@ -170,6 +171,7 @@ export default function PlatformBilling({ standalone = false }) {
           </div>)}
         </article>
       })}
+      {platform && <BillingUsage />}
       {platform && <details className="billing-more"><summary>More ways to record money (onboarding fee, earlier payments, previous charges)</summary>
       {platform && <BillingArrears key={facility} facility={selected} onSaved={setData} />}
       {platform && <details className="billing-plan"><summary>Record one-time onboarding fee</summary>
