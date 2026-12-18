@@ -1649,12 +1649,12 @@ const Settings = () => {
             <p>{activeGroupInfo.description}</p>
           </div>
       <div className="settings-grid" data-group={activeGroup}>
-        <div className="settings-card sg-facility">
+        <div className="settings-card settings-card--row sg-facility">
           <div className="card-icon">
             <Building size={24} />
           </div>
           <h3>Facility Branding</h3>
-          <form className="settings-form" onSubmit={handleSave}>
+          <form className="settings-form settings-form--grid" onSubmit={handleSave}>
             <input
               placeholder="Facility name"
               value={formData.pharmacyName}
