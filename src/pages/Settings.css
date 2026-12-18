@@ -1329,3 +1329,22 @@
   .settings-card--wide { grid-template-columns: 50px minmax(0, 1fr); }
   .settings-card--wide > .settings-checkbox-label { grid-column: 2; grid-row: auto; }
 }
+
+/* Wide row: icon on the left, everything else stacked beside it */
+.settings-card--row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  column-gap: 1.5rem;
+  row-gap: 0.75rem;
+  align-items: start;
+}
+.settings-card--row > .card-icon { grid-column: 1; grid-row: 1; }
+.settings-card--row > :not(.card-icon) { grid-column: 2; min-width: 0; }
+/* Big cards keep their inside layout but use the full width */
+.settings-card--full { grid-column: 1 / -1; }
+@media (max-width: 800px) {
+  .settings-card--row { grid-template-columns: 1fr; }
+  .settings-card--row > .card-icon,
+  .settings-card--row > :not(.card-icon) { grid-column: 1; grid-row: auto; }
+}
