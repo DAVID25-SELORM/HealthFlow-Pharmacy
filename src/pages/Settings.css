@@ -1348,3 +1348,17 @@
   .settings-card--row > .card-icon,
   .settings-card--row > :not(.card-icon) { grid-column: 1; grid-row: auto; }
 }
+
+/* Facility Branding form: fields side by side, long items across the full width */
+.settings-form--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: start;
+}
+.settings-form--grid > textarea,
+.settings-form--grid > .settings-card-inline,
+.settings-form--grid > .logo-upload-field,
+.settings-form--grid > .settings-save-bar,
+.settings-form--grid > p,
+.settings-form--grid > small { grid-column: 1 / -1; }
