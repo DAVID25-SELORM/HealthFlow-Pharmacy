@@ -31,6 +31,22 @@ describe('billing panel', () => {
   expect(await screen.findByText(/Payment recorded successfully/)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Payment recorded' })).toBeDisabled()
  })
+ it('records one receipt for several ticked unpaid months in one save', async () => {
+  const two = { ...data, invoices: [...data.invoices, { id: 'invoice2', organization_id: 'org', facility: 'Test Pharmacy', period: '2026-11-01', due_on: '2026-11-05', amount: 250, paid_at: null }] }
+  supabase.rpc.mockResolvedValue({ data: two })
+  render(<PlatformBilling />); await screen.findByText(/GHS 500.00 outstanding/)
+  fireEvent.click(screen.getByRole('button', { name: 'View billing / Pay' }))
+  fireEvent.change(screen.getByLabelText('Facility'), { target: { value: 'org' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Tick all unpaid' }))
+  expect(screen.getByText(/Combined total:/).textContent).toContain('GHS 500.00')
+  const form = screen.getByText('Save payment for 2 invoice(s)').closest('form')
+  fireEvent.change(form.querySelector('[name=received_on]'), { target: { value: '2026-11-06' } })
+  fireEvent.change(form.querySelector('[name=reference]'), { target: { value: 'CHQ-9999' } })
+  fireEvent.change(form.querySelector('[name=note]'), { target: { value: 'Cheque seen' } })
+  fireEvent.click(form.querySelector('input[type=checkbox][required]'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save payment for 2 invoice(s)' }))
+  await waitFor(() => expect(supabase.rpc).toHaveBeenCalledWith('platform_billing_receive_invoices', { p_data: { invoices: [{ invoice_id: 'invoice', expected_amount: 250 }, { invoice_id: 'invoice2', expected_amount: 250 }], received_on: '2026-11-06', reference: 'CHQ-9999', note: 'Cheque seen' } }))
+ })
  it('explains a reused receipt number beside the invoice instead of showing database wording', async () => {
   supabase.rpc.mockImplementation(async name => name === 'platform_billing_receive_invoice'
    ? { error: { code: '23505', message: 'duplicate key value violates unique constraint "platform_subscription_payments_transaction_reference_key"' } }
