@@ -25,6 +25,7 @@ import {
 import { syncDefaultMedicationCatalog } from '../_shared/defaultCatalogSync.ts'
 import {
   buildImportUpdate,
+  NOT_SET_EXPIRY_DATE,
   getExistingDrugSaveAction,
   hasCatalogChanges,
 } from '../_shared/drugInventory.ts'
@@ -3745,9 +3746,11 @@ const bulkImportDrugs = async (
       branch_id: branchId,
       name: assertRequiredText(row.name, 'Drug name'),
       batch_number: batchNumber,
-      expiry_date: assertRequiredText(row.expiry_date, 'Expiry date'),
-      quantity: parseNonNegativeNumber(row.quantity, 'Quantity'),
-      price: parseNonNegativeNumber(row.price, 'Price'),
+      // INVENTORY-003: a blank expiry, quantity or price is accepted. The medicine is stored as "not set" (price 0,
+      // quantity 0, placeholder date) and cannot be sold until a price is set; on an existing medicine the blank keeps what is stored.
+      expiry_date: isBlankInput(row.expiry_date) ? NOT_SET_EXPIRY_DATE : assertRequiredText(row.expiry_date, 'Expiry date'),
+      quantity: isBlankInput(row.quantity) ? 0 : parseNonNegativeNumber(row.quantity, 'Quantity'),
+      price: isBlankInput(row.price) ? 0 : parseNonNegativeNumber(row.price, 'Price'),
       cost_price: parseNonNegativeNumber(row.cost_price ?? 0, 'Cost price'),
       nhis_code: normalizeText(row.nhis_code) || null,
       nhis_price:

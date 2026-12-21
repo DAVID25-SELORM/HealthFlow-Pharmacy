@@ -29,7 +29,7 @@ import {
   transferInventoryDrug,
   updateInventoryDrug,
 } from '../services/inventoryApi'
-import { parseExcelFile, validateImportData, importDrugs, generateTemplate } from '../services/drugImportService'
+import { parseExcelFile, validateImportData, importDrugs, generateTemplate, exportIncompleteStock } from '../services/drugImportService'
 import { confirmAction } from '../utils/actionConfirmation'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
@@ -47,6 +47,7 @@ import { MEDICINE_ACCESS_LEVELS, PHARMACY_LEVELS } from '../utils/nhisPharmacyLe
 import { getOpenOrderQuantitiesByDrug } from '../services/purchasesApi'
 import { buildReorderLineItem, getSuggestedReorderQuantity } from '../utils/reorderCentre'
 import { isLowStock } from '../utils/lowStock'
+import { getIncompleteDrugs, getMissingDetails, isExpiryNotSet } from '../utils/incompleteStock'
 import './Inventory.css'
 
 const emptyDrugForm = {
@@ -649,7 +650,7 @@ const Inventory = () => {
     }
     setEditingDrugId(drug.id)
     const form = { ...mapDrugToForm(drug), originalQuantity: drug.quantity ?? 0 }
-    if (isUnstockedCatalogueRow(drug)) {
+    if (isUnstockedCatalogueRow(drug) || isExpiryNotSet(drug)) {
       form.placeholderExpiry = form.expiryDate
       form.expiryDate = ''
     }
@@ -886,6 +887,17 @@ const Inventory = () => {
     }
   }
 
+  const incompleteDrugs = getIncompleteDrugs(drugs)
+
+  const handleExportIncomplete = async () => {
+    try {
+      await exportIncompleteStock(incompleteDrugs)
+      notify('Downloaded. Fill in the blank price and expiry date cells, then import the file again.', 'success', 6000)
+    } catch (error) {
+      notify(`Error exporting the list: ${error.message}`, 'error')
+    }
+  }
+
   const handleFileSelect = async (event) => {
     const file = event.target.files?.[0]
     if (!file) return
@@ -1106,6 +1118,17 @@ const Inventory = () => {
             <Download size={20} />
             Download Template
           </button>
+          {canAdjustStock && incompleteDrugs.length > 0 && (
+            <button
+              className="btn btn-secondary"
+              type="button"
+              title="Medicines with no selling price or no expiry date. Fill the blanks in Excel and import the file again."
+              onClick={handleExportIncomplete}
+            >
+              <Download size={20} />
+              Export incomplete items ({incompleteDrugs.length})
+            </button>
+          )}
           {canManagePurchases && lowStockDrugs.length > 0 && (
             <button
               className="btn btn-secondary"
@@ -1296,9 +1319,13 @@ const Inventory = () => {
                     </td>
                     <td data-label="Batch">{batchNumber}</td>
                     <td data-label="Supplier">{drug.supplier || '-'}</td>
-                    <td data-label="Expiry">{isUnstockedCatalogueRow(drug) ? 'Not set' : expiryDate ? formatAppDate(expiryDate) : 'N/A'}</td>
+                    <td data-label="Expiry">{isUnstockedCatalogueRow(drug) || isExpiryNotSet(drug) ? 'Not set' : expiryDate ? formatAppDate(expiryDate) : 'N/A'}</td>
                     <td data-label="Stock">{quantity}</td>
-                    <td data-label="Selling price">GHS {price.toFixed(2)}</td>
+                    <td data-label="Selling price">
+                      {getMissingDetails(drug).includes('price')
+                        ? <span className="status-badge status-expired" title="This medicine cannot be sold until a price is set">Price missing</span>
+                        : `GHS ${price.toFixed(2)}`}
+                    </td>
                     {showNhisPricing && <td data-label="NHIS price">{hasNhisCatalogPrice(drug) ? `GHS ${nhisPrice.toFixed(2)}` : '-'}</td>}
                     <td className="total-cell" data-label="Total value">GHS {total}</td>
                     <td data-label="Status">
@@ -1788,6 +1815,17 @@ const Inventory = () => {
                 </div>
               )}
             </div>
+
+            {importPreview.incompleteCount > 0 && (
+              <div className="import-incomplete-warning" role="alert">
+                <strong>{importPreview.incompleteCount} row(s) are missing a price, expiry date or quantity.</strong>
+                <p>
+                  They will still be imported, but a medicine without a price cannot be sold until you set one in Inventory.
+                  A blank expiry date shows as &quot;Not set&quot;, and a blank quantity is stored as 0 (or left unchanged if the medicine already exists).
+                  Use &quot;Export incomplete items&quot; on the Inventory page later to fill them in.
+                </p>
+              </div>
+            )}
 
             {importPreview.validCount > 0 && branches.length > 0 && (
               <label className="import-branch-picker">

@@ -88,6 +88,7 @@ import {
 import { getNhisMembershipDateWarning } from '../utils/nhisMembershipDates'
 import { getInStockPosDrugs } from '../utils/posInventory'
 import { formatExpiryDate, getExpiredSaleMessage, isExpiredMedicine } from '../utils/medicineExpiry'
+import { isPriceMissing, NO_PRICE_SALE_MESSAGE } from '../utils/incompleteStock'
 import {
   normalizeNhiaMemberNumber,
   validateNhiaMemberNumberFormat,
@@ -995,6 +996,11 @@ const Sales = () => {
     // SALES-002: expired medicines are never sold.
     if (isExpiredMedicine(drug)) {
       notify(getExpiredSaleMessage(drug), 'warning')
+      return
+    }
+    // SALES-003: a medicine with no selling price (an incomplete import) is never sold.
+    if (isPriceMissing(drug)) {
+      notify(NO_PRICE_SALE_MESSAGE(drug.name), 'warning')
       return
     }
     // ✅ NHIS PHARMACY LEVEL PATCH START
