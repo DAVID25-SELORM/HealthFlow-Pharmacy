@@ -84,19 +84,26 @@ const validateDrugRow = (row, rowIndex) => {
       )
     }
     
-    if (!row.expiry_date) {
-      errors.push('Expiry date is required')
-    }
-    
-    const quantity = assertNonNegativeNumber(row.quantity, 'Quantity')
-    const price = assertNonNegativeNumber(row.price, 'Price')
-    
-    // Validate date format (YYYY-MM-DD or recognizable date)
-    const expiryDate = formatDateCell(row.expiry_date)
-    
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+    // INVENTORY-003: a blank expiry date, quantity or price is allowed. The row is imported as incomplete
+    // (the screen warns) and the missing details are filled in later in Inventory. Anything typed must still be valid.
+    const missing = []
+    const isBlank = (value) => String(value ?? '').trim() === ''
+
+    const expiryBlank = isBlank(row.expiry_date)
+    const expiryDate = expiryBlank ? '' : formatDateCell(row.expiry_date)
+    if (expiryBlank) {
+      missing.push('expiry date')
+    } else if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
       errors.push('Expiry date must be in YYYY-MM-DD format')
     }
+
+    const quantityBlank = isBlank(row.quantity)
+    const quantity = quantityBlank ? '' : assertNonNegativeNumber(row.quantity, 'Quantity')
+    if (quantityBlank) missing.push('quantity')
+
+    const priceBlank = isBlank(row.price)
+    const price = priceBlank ? '' : assertNonNegativeNumber(row.price, 'Price')
+    if (priceBlank) missing.push('price')
     
     if (errors.length > 0) {
       return {
@@ -124,7 +131,8 @@ const validateDrugRow = (row, rowIndex) => {
         ...optionalNumber(row, 'reorder_level', 'Reorder level'),
         ...optionalText(row, 'unit'),
         status: 'active'
-      }
+      },
+      missing,
     }
   } catch (error) {
     return {
@@ -168,12 +176,16 @@ export const parseExcelFile = (file) => {
 export const validateImportData = (data) => {
   const validRows = []
   const invalidRows = []
+  const incompleteRows = []
   
   data.forEach((row, index) => {
     const result = validateDrugRow(row, index)
     
     if (result.valid) {
       validRows.push(result.data)
+      if (result.missing.length > 0) {
+        incompleteRows.push({ row: index + 1, name: result.data.name, missing: result.missing })
+      }
     } else {
       invalidRows.push({
         row: result.row,
@@ -186,6 +198,8 @@ export const validateImportData = (data) => {
   return {
     validRows,
     invalidRows,
+    incompleteRows,
+    incompleteCount: incompleteRows.length,
     totalRows: data.length,
     validCount: validRows.length,
     invalidCount: invalidRows.length
@@ -206,6 +220,23 @@ export const importDrugs = async (drugs, { branchId, quantityMode } = {}) => {
     quantityMode,
     ...(branchId ? { branchId } : {}),
   })
+}
+
+/**
+ * INVENTORY-003: download the medicines that still lack a price or expiry date, in the import layout,
+ * so the blanks can be filled in Excel and the file imported again.
+ */
+export const exportIncompleteStock = async (drugs) => {
+  const cell = (drug, column) => {
+    if (column === 'price') return Number(drug.price) > 0 ? Number(drug.price) : ''
+    if (column === 'expiry_date') return String(drug.expiry_date || '').slice(0, 10) >= '2099-01-01' ? '' : String(drug.expiry_date || '').slice(0, 10)
+    return drug[column] ?? ''
+  }
+  const sheetData = [
+    ALL_COLUMNS,
+    ...drugs.map((drug) => ALL_COLUMNS.map((column) => cell(drug, column))),
+  ]
+  await writeExcelFile(sheetData).toFile('incomplete_stock_to_complete.xlsx')
 }
 
 /**

@@ -21,9 +21,13 @@ export const getExistingDrugSaveAction = (
   return isActiveDrugRecord(drug) ? 'update_existing' : 'reactivate'
 }
 
+// INVENTORY-003: a spreadsheet row with no expiry date is stored with this "not set" date until the real one is
+// entered. It is far enough away that it never counts as expired or expiring, and screens show it as not set.
+export const NOT_SET_EXPIRY_DATE = '2099-12-31'
+
 // Fields a spreadsheet may leave out. A blank one must not erase what the medicine already holds.
 const IMPORT_OPTIONAL_FIELDS = [
-  'cost_price', 'nhis_code', 'nhis_price', 'nhis_unit', 'is_nhis_listed', 'medicine_access_level',
+  'price', 'expiry_date', 'quantity', 'cost_price', 'nhis_code', 'nhis_price', 'nhis_unit', 'is_nhis_listed', 'medicine_access_level',
   'chemical_shop_sale_permitted', 'epharmacy_sale_class', 'supplier', 'category', 'description',
   'reorder_level', 'unit',
 ]

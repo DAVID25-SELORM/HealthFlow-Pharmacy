@@ -41,6 +41,30 @@ describe('INVENTORY-002 Excel import into an existing medicine', () => {
     expect(validateImportData([{ ...sourceRow, cost_price: 0 }]).validRows[0].cost_price).toBe(0)
   })
 
+  it('INVENTORY-003 imports a row with a blank price, expiry date or quantity and warns about it', () => {
+    const result = validateImportData([
+      { name: 'No Price', expiry_date: '2030-01-01', quantity: 5, price: '' },
+      { name: 'No Date', expiry_date: '', quantity: 5, price: 3 },
+      { name: 'No Quantity', expiry_date: '2030-01-01', quantity: '', price: 3 },
+      { name: 'Complete', expiry_date: '2030-01-01', quantity: 5, price: 3 },
+      { name: 'Bad Price', expiry_date: '2030-01-01', quantity: 5, price: 'GHS 5' },
+      { name: 'Bad Date', expiry_date: '31/12/2030', quantity: 5, price: 3 },
+    ])
+    expect(result.validCount).toBe(4)
+    expect(result.invalidCount).toBe(2)
+    expect(result.incompleteCount).toBe(3)
+    expect(result.incompleteRows.map((row) => row.missing)).toEqual([['price'], ['expiry date'], ['quantity']])
+    expect(result.validRows[0]).toMatchObject({ name: 'No Price', price: '' })
+  })
+
+  it('INVENTORY-003 a blank price, expiry date or quantity never erases what an existing medicine holds', () => {
+    const blank = { name: 'Paracetamol', quantity: '', price: '', expiry_date: '' }
+    const blankValues = { ...values, quantity: 0, price: 0, expiry_date: '2099-12-31' }
+    expect(buildImportUpdate(blankValues, blank, existing, 'replace')).toEqual({ name: 'Paracetamol' })
+    expect(buildImportUpdate(blankValues, blank, existing, 'add').quantity).toBe(40)
+    expect(buildImportUpdate({ ...blankValues, price: 9 }, { ...blank, price: 9 }, existing, 'replace')).toMatchObject({ price: 9 })
+  })
+
   it('sends the chosen branch and quantity choice, and refuses to guess', async () => {
     await expect(importDrugs([sourceRow], { branchId: 'b2' })).rejects.toThrow('add to or replace')
     await importDrugs([sourceRow], { branchId: 'b2', quantityMode: 'add' })
