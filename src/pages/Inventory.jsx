@@ -193,6 +193,7 @@ const Inventory = () => {
   const [importQuantityMode, setImportQuantityMode] = useState('')
   const [branches, setBranches] = useState([])
   const [selectedBranchId, setSelectedBranchId] = useState('')
+  const [importBranchId, setImportBranchId] = useState('')
   const [transferDrug, setTransferDrug] = useState(null)
   const [transferForm, setTransferForm] = useState({ destinationBranchId: '', quantity: '', notes: '' })
   const [transferSubmitting, setTransferSubmitting] = useState(false)
@@ -912,6 +913,7 @@ const Inventory = () => {
 
       setImportPreview(validation)
       setImportQuantityMode('')
+      setImportBranchId(selectedBranchId)
       setShowImportModal(true)
     } catch (error) {
       notify(`Error reading file: ${error.message}`, 'error')
@@ -941,7 +943,7 @@ const Inventory = () => {
     try {
       setImporting(true)
       const results = await importDrugs(importPreview.validRows, {
-        branchId: selectedBranchId,
+        branchId: importBranchId,
         quantityMode: importQuantityMode,
       })
       const createdCount = Array.isArray(results.created) ? results.created.length : results.successful.length
@@ -983,6 +985,10 @@ const Inventory = () => {
 
       setShowImportModal(false)
       setImportPreview(null)
+      if (importBranchId && importBranchId !== selectedBranchId) {
+        const importedName = branches.find((row) => row.id === importBranchId)?.name || 'the chosen branch'
+        notify(`Stock was imported into ${importedName}. Switch "Branch stock" to ${importedName} to see it.`, 'info', 6000)
+      }
       await loadDrugs()
       dispatchHealthflowDataChanged()
     } catch (error) {
@@ -1783,6 +1789,22 @@ const Inventory = () => {
               )}
             </div>
 
+            {importPreview.validCount > 0 && branches.length > 0 && (
+              <label className="import-branch-picker">
+                <span>Import into branch</span>
+                <select
+                  value={importBranchId}
+                  onChange={(event) => setImportBranchId(event.target.value)}
+                  disabled={importing || Boolean(profile?.branch_id)}
+                >
+                  {branches.filter((row) => row.is_active !== false).map((row) => (
+                    <option key={row.id} value={row.id}>{row.name}</option>
+                  ))}
+                </select>
+                {profile?.branch_id && <small>Your account is tied to this branch, so it cannot be changed.</small>}
+              </label>
+            )}
+
             {importPreview.validCount > 0 && (
               <fieldset className="import-quantity-mode">
                 <legend>If a medicine is already in stock (same name and batch)</legend>
@@ -1802,9 +1824,6 @@ const Inventory = () => {
                     <span><strong>{label}</strong> {help}</span>
                   </label>
                 ))}
-                {branches.some((row) => row.id === selectedBranchId) && (
-                  <p>Importing into: {branches.find((row) => row.id === selectedBranchId).name}</p>
-                )}
               </fieldset>
             )}
 
