@@ -221,6 +221,22 @@ describe('Inventory', () => {
     expect(row.querySelector('[data-label="Expiry"]')).toHaveTextContent('Not set')
   })
 
+  it('shows at the top how many medicines are listed', async () => {
+    mocks.getAllDrugs.mockResolvedValue([
+      { id: 'd1', name: 'Paracetamol Tablet', batch_number: 'B1', expiry_date: '2030-01-01', quantity: 5, price: 3, status: 'active' },
+      { id: 'd2', name: 'Cough Syrup', batch_number: 'B2', expiry_date: '2030-01-01', quantity: 5, price: 9, status: 'active' },
+    ])
+    const { unmount } = render(<Inventory />)
+    await waitFor(() => expect(screen.getByText(/items match/)).toHaveTextContent('2 items match in this branch'))
+    unmount()
+
+    mocks.getAllDrugs.mockResolvedValue([
+      { id: 'd1', name: 'Paracetamol Tablet', batch_number: 'B1', expiry_date: '2030-01-01', quantity: 5, price: 3, status: 'active' },
+    ])
+    render(<Inventory />)
+    await waitFor(() => expect(screen.getByText(/item matches/)).toHaveTextContent('1 item matches in this branch'))
+  })
+
   it('only shows NHIS prices for medicines matched to the NHIS catalog', async () => {
     mocks.useTenant.mockReturnValue({
       canUseNhisTopups: true,
