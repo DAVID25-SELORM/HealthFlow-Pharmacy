@@ -1428,3 +1428,24 @@
   font-size: 0.875rem;
   line-height: 1.5;
 }
+
+.inventory-match-count {
+  align-self: center;
+  font-size: 0.9rem;
+  color: var(--gray-700);
+}
+
+.inventory-match-count strong {
+  font-size: 1.05rem;
+  color: var(--gray-900);
+}
+
+@media (max-width: 700px) {
+  .inventory-controls {
+    flex-wrap: wrap;
+  }
+
+  .inventory-match-count {
+    flex-basis: 100%;
+  }
+}

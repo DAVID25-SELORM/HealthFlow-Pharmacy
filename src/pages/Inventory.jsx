@@ -1199,6 +1199,12 @@ const Inventory = () => {
             ))}
           </select>
         </div>
+        {!loading && (
+          <div className="inventory-match-count" role="status" aria-live="polite">
+            <strong>{visibleDrugs.length.toLocaleString()}</strong> {visibleDrugs.length === 1 ? 'item matches' : 'items match'}
+            {(searchTerm.trim() || activeFilter !== 'all') ? ' this search or filter' : ' in this branch'}
+          </div>
+        )}
       </div>
 
       {error && (
