@@ -153,6 +153,32 @@ describe('Inventory', () => {
     )
   })
 
+  it('lets an administrator whose profile carries a branch still choose any branch, but keeps other staff in their own', async () => {
+    const rows = [{ name: 'Paracetamol', expiry_date: '2030-01-01', quantity: 10, price: 6 }]
+    const branches = [
+      { id: 'b1', name: 'West Point', is_active: true },
+      { id: 'b2', name: 'Korle Bu', is_active: true },
+    ]
+    mocks.getBranches.mockResolvedValue(branches)
+    mocks.parseExcelFile.mockResolvedValue(rows)
+    mocks.validateImportData.mockReturnValue({ validRows: rows, invalidRows: [], validCount: 1, invalidCount: 0, totalRows: 1 })
+
+    mocks.useAuth.mockReturnValue({ role: 'admin', canAdjustStock: true, profile: { branch_id: 'b2' } })
+    const admin = render(<Inventory />)
+    await screen.findAllByRole('option', { name: 'Korle Bu' })
+    expect(screen.getByRole('combobox', { name: /branch stock/i })).not.toBeDisabled()
+    fireEvent.change(admin.container.querySelector('input[type="file"]'), { target: { files: [new File(['x'], 'stock.xlsx')] } })
+    expect(await screen.findByRole('combobox', { name: /import into branch/i })).not.toBeDisabled()
+    admin.unmount()
+
+    mocks.useAuth.mockReturnValue({ role: 'pharmacist', canAdjustStock: true, profile: { branch_id: 'b2' } })
+    const staff = render(<Inventory />)
+    await screen.findAllByRole('option', { name: 'Korle Bu' })
+    expect(screen.getByRole('combobox', { name: /branch stock/i })).toBeDisabled()
+    fireEvent.change(staff.container.querySelector('input[type="file"]'), { target: { files: [new File(['x'], 'stock.xlsx')] } })
+    expect(await screen.findByRole('combobox', { name: /import into branch/i })).toBeDisabled()
+  })
+
   it('loads both regular and NHIS reference medicines without triggering catalogue maintenance', async () => {
     render(<Inventory />)
 
