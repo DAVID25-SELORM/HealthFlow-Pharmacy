@@ -117,10 +117,36 @@ describe('Inventory', () => {
     })
     const importButton = await screen.findByRole('button', { name: 'Import 1 Drug(s)' })
     expect(importButton).toBeDisabled()
-    expect(screen.getByText('Importing into: Korle Bu')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /import into branch/i })).toHaveValue('b2')
 
     fireEvent.click(screen.getByRole('radio', { name: /add to current stock/i }))
     fireEvent.click(importButton)
+
+    await waitFor(() =>
+      expect(mocks.importDrugs).toHaveBeenCalledWith(rows, { branchId: 'b2', quantityMode: 'add' })
+    )
+  })
+
+  it('lets an admin with no branch pick the branch inside the import window', async () => {
+    const rows = [{ name: 'Paracetamol', expiry_date: '2030-01-01', quantity: 10, price: 6 }]
+    mocks.getBranches.mockResolvedValue([
+      { id: 'b1', name: 'West Point', is_active: true },
+      { id: 'b2', name: 'Korle Bu', is_active: true },
+    ])
+    mocks.parseExcelFile.mockResolvedValue(rows)
+    mocks.validateImportData.mockReturnValue({ validRows: rows, invalidRows: [], validCount: 1, invalidCount: 0, totalRows: 1 })
+    mocks.importDrugs.mockResolvedValue({ created: [], reactivated: [], updated: rows, successful: rows, failed: [] })
+    const { container } = render(<Inventory />)
+    await screen.findAllByRole('option', { name: 'Korle Bu' })
+
+    fireEvent.change(container.querySelector('input[type="file"]'), {
+      target: { files: [new File(['x'], 'stock.xlsx')] },
+    })
+    const picker = await screen.findByRole('combobox', { name: /import into branch/i })
+    expect(picker).not.toBeDisabled()
+    fireEvent.change(picker, { target: { value: 'b2' } })
+    fireEvent.click(screen.getByRole('radio', { name: /add to current stock/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 Drug(s)' }))
 
     await waitFor(() =>
       expect(mocks.importDrugs).toHaveBeenCalledWith(rows, { branchId: 'b2', quantityMode: 'add' })

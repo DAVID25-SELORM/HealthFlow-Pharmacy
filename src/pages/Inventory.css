@@ -1394,3 +1394,22 @@
     min-width: 860px;
   }
 }
+
+.import-branch-picker {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+}
+
+.import-branch-picker span {
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.import-branch-picker select {
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid #d7dde3;
+  border-radius: var(--radius);
+  background: white;
+}
