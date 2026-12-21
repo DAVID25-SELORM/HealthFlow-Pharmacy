@@ -170,6 +170,8 @@ const Inventory = () => {
   const { canUseNhis, canUseNhisTopups, organization, tierLimits } = useTenant()
   // BRANCH-001: a branch starts with no stock of its own; its staff are told how stock arrives.
   const inOwnBranch = Boolean(useBranchScope())
+  // BRANCH-001: administrators work across every branch even when their profile carries one; other staff stay in their own.
+  const lockedToOwnBranch = Boolean(profile?.branch_id) && !['admin', 'super_admin'].includes(String(role || '').trim().toLowerCase())
   const organizationId =
     organization?.id || organization?.organization_id || profile?.organization_id || ''
   const showNhisPricing = Boolean(canUseNhis || canUseNhisTopups)
@@ -1106,7 +1108,7 @@ const Inventory = () => {
               <select
                 value={selectedBranchId}
                 onChange={(event) => void handleBranchChange(event.target.value)}
-                disabled={Boolean(profile?.branch_id)}
+                disabled={lockedToOwnBranch}
               >
                 {branches.filter((row) => row.is_active !== false).map((row) => (
                   <option key={row.id} value={row.id}>{row.name}</option>
@@ -1833,13 +1835,13 @@ const Inventory = () => {
                 <select
                   value={importBranchId}
                   onChange={(event) => setImportBranchId(event.target.value)}
-                  disabled={importing || Boolean(profile?.branch_id)}
+                  disabled={importing || lockedToOwnBranch}
                 >
                   {branches.filter((row) => row.is_active !== false).map((row) => (
                     <option key={row.id} value={row.id}>{row.name}</option>
                   ))}
                 </select>
-                {profile?.branch_id && <small>Your account is tied to this branch, so it cannot be changed.</small>}
+                {lockedToOwnBranch && <small>Your account is tied to this branch, so it cannot be changed.</small>}
               </label>
             )}
 
