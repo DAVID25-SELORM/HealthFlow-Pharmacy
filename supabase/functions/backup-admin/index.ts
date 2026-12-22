@@ -4,6 +4,7 @@ import {
   AUTO_BACKUP_PREFIX,
   AUTO_BACKUPS_TO_KEEP,
   BACKUP_BUCKET,
+  BACKUP_PAGE_SIZE,
   BACKUP_TABLES,
   MANIFEST_FILE,
   PROGRESS_FILE,
@@ -177,6 +178,42 @@ const listRunFolders = async (
   return runs
 }
 
+// Rows of a table that has no pharmacy column (claim medicines, claim services, purchase items):
+// read the next few parent ids of this pharmacy, then every row of the table that belongs to them.
+// The answer carries where to continue from, because a page may hold no rows at all.
+const readBackupPageThroughParent = async (
+  admin: AdminClient,
+  organizationId: string,
+  spec: BackupTableSpec,
+  lastKey: string | null,
+  limit: number
+) => {
+  const parent = spec.parent!
+  let parentQuery = admin
+    .from(parent.table)
+    .select('id')
+    .eq('organization_id', organizationId)
+    .order('id', { ascending: true })
+    .limit(limit)
+  if (lastKey !== null) parentQuery = parentQuery.gt('id', lastKey)
+  const parents = await parentQuery
+  if (parents.error) return { rows: [] as Record<string, unknown>[], error: parents.error }
+  const ids = (parents.data || []).map((row: { id: string }) => row.id)
+  if (!ids.length) return { rows: [] as Record<string, unknown>[], error: null, nextKey: lastKey, finished: true }
+
+  const children = await admin.from(spec.table).select('*').in(parent.column, ids).limit(BACKUP_PAGE_SIZE)
+  if (children.error) return { rows: [] as Record<string, unknown>[], error: children.error }
+  const rows = (children.data || []) as Record<string, unknown>[]
+  // The server returns at most this many rows at once; reaching it could mean rows were cut off.
+  if (rows.length >= BACKUP_PAGE_SIZE) {
+    return {
+      rows: [] as Record<string, unknown>[],
+      error: { message: `${spec.table}: too many rows for ${ids.length} ${parent.table} to read at once.` },
+    }
+  }
+  return { rows, error: null, nextKey: ids[ids.length - 1] as string, finished: ids.length < limit }
+}
+
 const readBackupPage = async (
   admin: AdminClient,
   organizationId: string,
@@ -184,6 +221,7 @@ const readBackupPage = async (
   lastKey: string | null,
   limit: number
 ) => {
+  if (spec.parent) return readBackupPageThroughParent(admin, organizationId, spec, lastKey, limit)
   const orderBy = spec.orderBy || 'id'
   let query = admin
     .from(spec.table)

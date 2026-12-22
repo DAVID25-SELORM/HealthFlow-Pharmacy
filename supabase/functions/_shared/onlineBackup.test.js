@@ -309,3 +309,58 @@ describe('very large columns', () => {
     expect(manifest.leftOut.length).toBeGreaterThan(0)
   })
 })
+
+describe('tables that belong to a pharmacy through a parent table', () => {
+  const spec = (table) => BACKUP_TABLES.find((item) => item.table === table)
+
+  it('reads claim medicines, claim services and purchase items through their parents', () => {
+    expect(spec('nhis_claim_medicines').parent).toEqual({ table: 'nhis_claims', column: 'claim_id' })
+    expect(spec('nhis_claim_services').parent).toEqual({ table: 'nhis_claims', column: 'claim_id' })
+    expect(spec('purchase_items').parent).toEqual({ table: 'purchases', column: 'purchase_id' })
+  })
+
+  // A fake database that answers the way the real reader does: a page is the next few parents and
+  // all of their children, and may hold no rows at all.
+  const parentIo = (children, parentCount) => {
+    const parents = Array.from({ length: parentCount }, (_, i) => `p${String(i).padStart(4, '0')}`)
+    return {
+      writes: [],
+      io: {
+        readPage: async (item, lastKey, limit) => {
+          const page = parents.filter((id) => lastKey === null || id > lastKey).slice(0, limit)
+          if (!page.length) return { rows: [], error: null, nextKey: lastKey, finished: true }
+          const rows = children.filter((child) => page.includes(child.parent))
+          return { rows, error: null, nextKey: page[page.length - 1], finished: page.length < limit }
+        },
+        writePart: async (file, content) => JSON.stringify(content).length,
+      },
+    }
+  }
+
+  it('saves every child row exactly once, including pages with no rows', async () => {
+    const children = []
+    // parents p0000..p0129; only every third one has children
+    for (let i = 0; i < 130; i += 3) for (let k = 0; k < 2; k += 1) children.push({ id: `c${i}-${k}`, parent: `p${String(i).padStart(4, '0')}` })
+    const { io } = parentIo(children, 130)
+    const tables = [{ table: 'nhis_claim_medicines', filter: 'organization_id', parent: { table: 'nhis_claims', column: 'parent' }, pageSize: 50 }]
+    let state = startState()
+    let done = false
+    let guard = 0
+    while (!done && guard < 50) {
+      const result = await advanceBackupRun(state, io, { tables })
+      state = result.state
+      done = result.done
+      guard += 1
+    }
+    expect(done).toBe(true)
+    expect(state.rowCounts.nhis_claim_medicines).toBe(children.length)
+  })
+
+  it('finishes cleanly when the pharmacy has no parent rows at all', async () => {
+    const { io } = parentIo([], 0)
+    const tables = [{ table: 'purchase_items', filter: 'organization_id', parent: { table: 'purchases', column: 'purchase_id' }, pageSize: 50 }]
+    const result = await advanceBackupRun(startState(), io, { tables })
+    expect(result.done).toBe(true)
+    expect(result.state.rowCounts.purchase_items).toBe(0)
+  })
+})
