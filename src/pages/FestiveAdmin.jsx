@@ -22,11 +22,18 @@ const THEMES = [
   { value: 'new_year', label: 'New Year' },
   { value: 'easter', label: 'Easter' },
   { value: 'independence_day', label: 'Ghana Independence Day' },
+  { value: 'valentines', label: "Valentine's Day" },
+  { value: 'mothers_day', label: "Mother's Day" },
+  { value: 'fathers_day', label: "Father's Day" },
+  { value: 'eid', label: 'Eid' },
+  { value: 'health_day', label: 'Health awareness day' },
   { value: 'generic', label: 'Plain (HealthFlow colours)' },
 ]
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const NTHS = [[1, 'first'], [2, 'second'], [3, 'third'], [4, 'fourth'], [-1, 'last']]
 const EMPTY_FORM = {
-  name: '', description: '', theme: 'generic', rule_type: 'dated', month: 1, day: 1, days_before: 0, days_after: 0,
+  name: '', description: '', theme: 'generic', rule_type: 'dated', month: 1, day: 1, weekday: 0, nth: 2, days_before: 0, days_after: 0,
   start_date: '', end_date: '', greeting_title: '', greeting_message: '', display_mode: 'once', priority: 40,
   artwork_url: '', is_enabled: true,
 }
@@ -37,6 +44,7 @@ const showRange = (c) => (c.start === c.end ? showDay(c.start) : `${showDay(c.st
 
 const ruleSummary = (c) => {
   if (c.rule_type === 'easter') return 'Moves with Easter every year'
+  if (c.rule_type === 'weekday') return `The ${NTHS.find(([n]) => n === c.nth)?.[1]} ${WEEKDAYS[c.weekday]} of ${MONTHS[(c.month || 1) - 1]}`
   if (c.rule_type === 'fixed') return `Every ${c.day} ${MONTHS[(c.month || 1) - 1]}`
   return c.start_date ? `${showDay(c.start_date)} to ${showDay(c.end_date)} (dates you set)` : 'Dates you set'
 }
@@ -52,6 +60,8 @@ const toForm = (c) => ({
   artwork_url: c.artwork_url || '',
   month: c.month || 1,
   day: c.day || 1,
+  weekday: c.weekday ?? 0,
+  nth: c.nth ?? 2,
 })
 
 export default function FestiveAdmin() {
@@ -230,6 +240,7 @@ export default function FestiveAdmin() {
                   <div className="festive-admin-row-main">
                     <strong>{c.name}</strong>
                     {!c.is_enabled && <StatusBadge tone="neutral">Off</StatusBadge>}
+                    {c.needs_confirmation && <StatusBadge tone="warning">Confirm date</StatusBadge>}
                     <span className="festive-admin-muted">{ruleSummary(c)}{next ? ` · next: ${showRange(next)}` : ''}</span>
                   </div>
                   <div className="festive-admin-row-actions">
@@ -277,6 +288,7 @@ export default function FestiveAdmin() {
               <select value={form.rule_type} onChange={set('rule_type')}>
                 <option value="dated">Exact dates I choose (best for Eid and one-off days)</option>
                 <option value="fixed">Same day every year</option>
+                <option value="weekday">A set weekday of a month (e.g. second Sunday of May)</option>
                 <option value="easter">Moves with Easter</option>
               </select>
             </label>
@@ -284,6 +296,13 @@ export default function FestiveAdmin() {
               <div className="festive-admin-pair">
                 <label>Month<select value={form.month} onChange={set('month')}>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
                 <label>Day<input type="number" min="1" max="31" value={form.day} onChange={set('day')} /></label>
+              </div>
+            )}
+            {form.rule_type === 'weekday' && (
+              <div className="festive-admin-pair festive-admin-triple">
+                <label>Which<select value={form.nth} onChange={set('nth')}>{NTHS.map(([n, label]) => <option key={n} value={n}>{label}</option>)}</select></label>
+                <label>Weekday<select value={form.weekday} onChange={set('weekday')}>{WEEKDAYS.map((w, i) => <option key={w} value={i}>{w}</option>)}</select></label>
+                <label>Month<select value={form.month} onChange={set('month')}>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
               </div>
             )}
             {form.rule_type === 'dated' && (

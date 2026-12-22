@@ -40,6 +40,22 @@ export const easterSunday = (year) => {
 
 const pad = (n) => String(n).padStart(2, '0')
 
+// "The second Sunday of May": weekday 0 = Sunday ... 6 = Saturday; nth 1 to 4, or -1 for the last one.
+export const nthWeekday = (year, month, weekday, nth) => {
+  if (!month || weekday == null || !nth) return null
+  const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay()
+  let day
+  if (nth === -1) {
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const lastWeekday = new Date(Date.UTC(year, month - 1, lastDay)).getUTCDay()
+    day = lastDay - ((lastWeekday - weekday + 7) % 7)
+  } else {
+    day = 1 + ((weekday - first + 7) % 7) + 7 * (nth - 1)
+    if (day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return null
+  }
+  return `${year}-${pad(month)}-${pad(day)}`
+}
+
 // The start and end day (inclusive) of a celebration for one year, or null when it has none that year.
 export const occurrenceFor = (celebration, year) => {
   const before = Number(celebration.start_offset_days) || 0
@@ -52,7 +68,10 @@ export const occurrenceFor = (celebration, year) => {
     return Number(start.slice(0, 4)) === year ? { start, end } : null
   }
   let anchor
-  if (celebration.rule_type === 'easter') anchor = easterSunday(year)
+  if (celebration.rule_type === 'weekday') {
+    anchor = nthWeekday(year, celebration.month, celebration.weekday, celebration.nth)
+    if (!anchor) return null
+  } else if (celebration.rule_type === 'easter') anchor = easterSunday(year)
   else if (celebration.rule_type === 'fixed' && celebration.month && celebration.day) {
     // 29 February in a non-leap year would roll into March; skip that year.
     if (new Date(Date.UTC(year, celebration.month - 1, celebration.day)).getUTCMonth() !== celebration.month - 1) return null

@@ -31,3 +31,5 @@
 .festive-admin-preview { display: grid; gap: 8px; padding: 12px; background: #f9fafb; border-radius: 10px; }
 .festive-ribbon--sample { position: static; height: 4px; border-radius: 2px; }
 @media (max-width: 640px) { .festive-admin-pair { grid-template-columns: 1fr; } .festive-admin-row-actions .btn { flex: 1 1 auto; justify-content: center; } }
+.festive-admin-triple { grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 640px) { .festive-admin-triple { grid-template-columns: 1fr; } }
