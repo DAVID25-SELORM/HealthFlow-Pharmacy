@@ -36,6 +36,9 @@ export type BackupTableSpec = {
   leaveOut?: { column: string; value: string }
   // Rows read at a time, for tables whose rows are very big.
   pageSize?: number
+  // For a table with no pharmacy column of its own: its rows belong to the pharmacy through this
+  // parent table. The parent's ids are read a few at a time and then their rows in this table.
+  parent?: { table: string; column: string }
 }
 
 // The scanned prescription/claim file kept inside each NHIS claim is a huge text (about 8 GB at the
@@ -62,8 +65,8 @@ export const BACKUP_TABLES: BackupTableSpec[] = [
   { table: 'sale_medicine_instructions', filter: 'organization_id', orderBy: 'sale_id' },
   { table: 'claims', filter: 'organization_id' },
   { table: 'nhis_claims', filter: 'organization_id', columns: NHIS_CLAIMS_COLUMNS, pageSize: 200 },
-  { table: 'nhis_claim_medicines', filter: 'organization_id' },
-  { table: 'nhis_claim_services', filter: 'organization_id' },
+  { table: 'nhis_claim_medicines', filter: 'organization_id', parent: { table: 'nhis_claims', column: 'claim_id' }, pageSize: 50 },
+  { table: 'nhis_claim_services', filter: 'organization_id', parent: { table: 'nhis_claims', column: 'claim_id' }, pageSize: 50 },
   {
     table: 'nhis_claim_corrections',
     filter: 'organization_id',
@@ -84,7 +87,7 @@ export const BACKUP_TABLES: BackupTableSpec[] = [
   { table: 'organization_ccc_policy', filter: 'organization_id', orderBy: 'organization_id' },
   { table: 'organization_nehfams_connection', filter: 'organization_id', orderBy: 'organization_id' },
   { table: 'purchases', filter: 'organization_id' },
-  { table: 'purchase_items', filter: 'organization_id' },
+  { table: 'purchase_items', filter: 'organization_id', parent: { table: 'purchases', column: 'purchase_id' }, pageSize: 50 },
   { table: 'purchase_receipts', filter: 'organization_id' },
   { table: 'branch_stock_requests', filter: 'organization_id' },
   { table: 'branch_stock_request_items', filter: 'organization_id' },
@@ -244,7 +247,13 @@ export const newBackupState = (
   lockedUntil: null,
 })
 
-type PageResult = { rows: Record<string, unknown>[]; error: { message?: string; code?: string } | null }
+type PageResult = {
+  rows: Record<string, unknown>[]
+  error: { message?: string; code?: string } | null
+  // Only for tables read through a parent: where to continue from, and whether the table is finished.
+  nextKey?: string | null
+  finished?: boolean
+}
 
 export type BackupIo = {
   // Next page of a table, after lastKey, in orderBy order.
@@ -317,17 +326,20 @@ export const advanceBackupRun = async (
       next.totalBytes += bytes
       rowsThisStep += rows.length
       bytesThisStep += bytes
-      const lastRow = rows[rows.length - 1]
-      next.lastKey = lastRow[orderBy] === undefined || lastRow[orderBy] === null ? null : String(lastRow[orderBy])
+      if (result.nextKey === undefined) {
+        const lastRow = rows[rows.length - 1]
+        next.lastKey = lastRow[orderBy] === undefined || lastRow[orderBy] === null ? null : String(lastRow[orderBy])
+      }
     }
+    if (result.nextKey !== undefined) next.lastKey = result.nextKey
 
-    if (rows.length > 0 && next.lastKey === null) {
+    if (rows.length > 0 && next.lastKey === null && !result.finished) {
       throw new Error(`${spec.table}: rows have no ${orderBy} value to continue reading from.`)
     }
 
     // Asked for `limit` rows and got fewer: the table is finished. A full page may or may not be
     // the end, so the next read simply asks again (an empty page finishes the table).
-    if (rows.length < limit) {
+    if (result.finished ?? rows.length < limit) {
       next.rowCounts[spec.table] = next.rowCounts[spec.table] || 0
       next.tableIndex += 1
       next.lastKey = null
