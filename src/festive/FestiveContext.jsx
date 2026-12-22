@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { resolveActiveCelebration } from './engine'
 import { FestiveContext } from './festiveStore'
+import { FESTIVE_UPDATED_EVENT } from '../services/festiveService'
 
 const CACHE_KEY = 'healthflow.festive.v1'
 const DISMISSED_KEY = 'healthflow.festive.dismissed'
@@ -31,7 +32,7 @@ const loadCalendar = async () => {
   if (!isSupabaseConfigured() || !supabase) return cached || { celebrations: [], settings: {} }
   if (!inFlight) {
     inFlight = Promise.all([
-      supabase.from('festive_celebrations').select('*').eq('is_enabled', true),
+      supabase.from('festive_celebrations').select('*'),
       supabase.from('festive_settings').select('*').eq('id', 1).maybeSingle(),
     ])
       .then(([celebrations, settings]) => {
@@ -61,6 +62,8 @@ export const FestiveProvider = ({ children }) => {
     loadCalendar().then((loaded) => {
       if (!cancelled && loaded) setCalendar(loaded)
     })
+    const reload = () => loadCalendar().then((loaded) => !cancelled && loaded && setCalendar(loaded))
+    window.addEventListener(FESTIVE_UPDATED_EVENT, reload)
     const tick = () => setNow(new Date())
     const timer = window.setInterval(tick, RECHECK_MS)
     const onVisible = () => document.visibilityState === 'visible' && tick()
@@ -69,6 +72,7 @@ export const FestiveProvider = ({ children }) => {
       cancelled = true
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener(FESTIVE_UPDATED_EVENT, reload)
     }
   }, [])
 

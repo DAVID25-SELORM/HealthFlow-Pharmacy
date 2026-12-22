@@ -38,6 +38,7 @@ const Reports = lazy(() => loadRouteModule('/reports'))
 const Accounting = lazy(() => loadRouteModule('/accounting'))
 const Settings = lazy(() => loadRouteModule('/settings'))
 const TenantAdmin = lazy(() => loadRouteModule('/tenant-admin'))
+const FestiveAdmin = lazy(() => loadRouteModule('/festive-admin'))
 const Login = lazy(() => import('./pages/Login'))
 const Signup = lazy(() => import('./pages/Signup'))
 const Terms = lazy(() => import('./pages/Terms'))
@@ -243,6 +244,14 @@ function App() {
               element={
                 <RoleRoute allowedRoles={['super_admin']}>
                   <TenantAdmin />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="festive-admin"
+              element={
+                <RoleRoute allowedRoles={['super_admin']}>
+                  <FestiveAdmin />
                 </RoleRoute>
               }
             />

@@ -11,6 +11,7 @@ export const routeModuleLoaders = {
   '/accounting': () => import('../pages/Accounting'),
   '/settings': () => import('../pages/Settings'),
   '/tenant-admin': () => import('../pages/TenantAdmin'),
+  '/festive-admin': () => import('../pages/FestiveAdmin'),
   '/activity-log': () => import('../pages/ActivityLog'),
   '/system-health': () => import('../pages/SystemHealth'),
   '/diagnostics': () => import('../pages/Diagnostics'),

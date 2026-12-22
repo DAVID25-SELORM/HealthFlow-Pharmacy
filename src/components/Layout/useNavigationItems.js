@@ -25,6 +25,7 @@ import {
   ArrowUpFromLine,
   ReceiptText,
   Landmark,
+  PartyPopper,
 } from 'lucide-react'
 import { isServedByOfflineServer } from '../../services/branchServerApi'
 import { useAuth } from '../../context/AuthContext'
@@ -177,6 +178,7 @@ export const useNavigationItems = () => {
     { path: '/offline-sync', icon: RefreshCcw, label: 'Offline Sync', group: 'admin', roles: OFFLINE_SYNC_ROLES },
     // The Support page is open to every signed-in user, so everyone gets the link.
     { path: '/support', icon: LifeBuoy, label: 'Support', group: 'admin', roles: [], allow: true },
+    { path: '/festive-admin', icon: PartyPopper, label: 'Festive Branding', group: 'admin', roles: ['super_admin'] },
     { path: '/tenant-admin', icon: ShieldCheck, label: 'Tenant Admin', group: 'admin', roles: ['super_admin'] },
     { path: '/activity-log', icon: List, label: 'Activity Log', group: 'admin', roles: ACTIVITY_LOG_ROLES, allow: canViewActivityLog },
     // Offline version only. Everyone sees it (in an open group) so a waiting update is not hidden from anyone.
