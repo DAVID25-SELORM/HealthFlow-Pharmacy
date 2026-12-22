@@ -30,7 +30,25 @@ export type BackupTableSpec = {
   filter: 'id' | 'organization_id' | 'seller_organization_id' | 'buyer_organization_id'
   // Unique column used to read the table in order, page by page. Defaults to "id".
   orderBy?: string
+  // Columns to save, when a few columns are far too big to copy (see BACKUP_LEFT_OUT). Defaults to all.
+  columns?: string
+  // Rows to leave out: those where this column holds this value.
+  leaveOut?: { column: string; value: string }
+  // Rows read at a time, for tables whose rows are very big.
+  pageSize?: number
 }
+
+// The scanned prescription/claim file kept inside each NHIS claim is a huge text (about 8 GB at the
+// biggest pharmacy, against 17 MB for everything else in the claims). Copying it nightly would
+// overload the server, so it is left out and said so in every backup's manifest. The original
+// prescription image stays in file storage and the file name/type are still saved.
+export const BACKUP_LEFT_OUT = [
+  { table: 'nhis_claims', what: 'column claimit_attachment_base64 (copy of the scanned claim attachment)' },
+  { table: 'nhis_claim_corrections', what: 'history rows for changes to claimit_attachment_base64 (each holds a whole attachment)' },
+]
+
+const NHIS_CLAIMS_COLUMNS =
+  'id,organization_id,branch_id,claim_number,patient_id,member_no,hin,surname,other_names,folder_no,gender,date_of_birth,ccc_no,service_date_from,service_date_to,referring_facility,referral_code,physician_name,pre_auth_codes,total_amount,status,rejection_reason,submission_month,notes,created_by,created_at,updated_at,patient_address,child_weight_kg,diagnosis,diagnosis_details,prescription_file_url,prescription_file_path,prescription_file_name,prescription_file_type,prescription_file_size,claimit_attachment_file_name,claimit_attachment_file_type,claimit_attachment_mime_type,nhia_transaction_id,nhia_eligibility_start_date,nhia_eligibility_end_date,nhia_attendance_date,nhia_member_status,nhia_member_lookup_payload,card_type,nhia_auth_id,nhia_auth_type,nhia_new_ccc_status,nhia_otac,nhia_attendance_verification_status,nhia_attendance_verification_source,mca_edit_reopened_until,mca_edit_reopen_reason,mca_edit_reopened_by,mca_edit_reopened_at,nhis_return_override_reason,nhis_return_previous_claim_id,serving_status,serving_reviewed_by,serving_reviewed_at,prescription_document_type,prescription_verified,prescription_verified_by,prescription_verified_at,direct_served_by,direct_served_at,prescriber_id,prescribing_facility_id,prescription_date,prescription_reference,prescriber_name_snapshot,prescriber_license_snapshot,prescribing_facility_name_snapshot,prescribing_facility_code_snapshot,encounter_outcome,no_medicine_reason,no_lab_reason,no_procedure_reason,external_prescription_status,prescription_entered_by,prescription_entered_at,prescription_updated_by,prescription_updated_at,prescription_entry_user_name,prescription_update_user_name,unserved_medicines_note,ccc_attendance_request_id,patient_phone'
 
 export const BACKUP_TABLES: BackupTableSpec[] = [
   { table: 'organizations', filter: 'id' },
@@ -43,10 +61,14 @@ export const BACKUP_TABLES: BackupTableSpec[] = [
   { table: 'sale_items', filter: 'organization_id' },
   { table: 'sale_medicine_instructions', filter: 'organization_id', orderBy: 'sale_id' },
   { table: 'claims', filter: 'organization_id' },
-  { table: 'nhis_claims', filter: 'organization_id' },
+  { table: 'nhis_claims', filter: 'organization_id', columns: NHIS_CLAIMS_COLUMNS, pageSize: 200 },
   { table: 'nhis_claim_medicines', filter: 'organization_id' },
   { table: 'nhis_claim_services', filter: 'organization_id' },
-  { table: 'nhis_claim_corrections', filter: 'organization_id' },
+  {
+    table: 'nhis_claim_corrections',
+    filter: 'organization_id',
+    leaveOut: { column: 'field_name', value: 'claimit_attachment_base64' },
+  },
   { table: 'nhis_claim_signatures', filter: 'organization_id' },
   { table: 'nhis_claim_remediation', filter: 'organization_id', orderBy: 'claim_id' },
   { table: 'nhis_duplicate_reviews', filter: 'organization_id' },
@@ -78,7 +100,7 @@ export const BACKUP_TABLES: BackupTableSpec[] = [
   { table: 'shifts', filter: 'organization_id' },
   { table: 'receivables', filter: 'organization_id' },
   { table: 'receivable_payments', filter: 'organization_id' },
-  { table: 'deleted_records', filter: 'organization_id' },
+  { table: 'deleted_records', filter: 'organization_id', pageSize: 10 },
   { table: 'audit_logs', filter: 'organization_id' },
   { table: 'epharmacy_orders', filter: 'seller_organization_id' },
   { table: 'epharmacy_order_items', filter: 'seller_organization_id' },
@@ -272,7 +294,7 @@ export const advanceBackupRun = async (
   while (next.tableIndex < tables.length && rowsThisStep < rowsPerStep && bytesThisStep < bytesPerStep) {
     const spec = tables[next.tableIndex]
     const orderBy = spec.orderBy || 'id'
-    const limit = Math.min(pageSize, rowsPerStep - rowsThisStep)
+    const limit = Math.min(spec.pageSize || pageSize, rowsPerStep - rowsThisStep)
     const result = await io.readPage(spec, next.lastKey, limit)
 
     if (result.error) {
@@ -328,6 +350,7 @@ export const buildManifest = (state: BackupState, completedAt: Date, tablesTotal
   tablesTotal,
   rowCounts: state.rowCounts,
   skippedTables: state.skippedTables,
+  leftOut: BACKUP_LEFT_OUT,
   totalBytes: state.totalBytes,
   parts: state.parts,
 })

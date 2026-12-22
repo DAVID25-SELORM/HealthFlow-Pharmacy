@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   AUTO_BACKUPS_TO_KEEP,
+  BACKUP_LEFT_OUT,
   BACKUP_TABLES,
   advanceBackupRun,
   backupKindFromName,
@@ -277,5 +278,34 @@ describe('the finished manifest', () => {
     expect(manifest.parts.map((part) => part.table)).toEqual(['drugs', 'sales'])
     expect(manifest.rowCounts).toEqual({ drugs: 5, sales: 2, audit_logs: 0 })
     expect(manifest.completedAt).toBe('2026-12-23T02:05:00.000Z')
+  })
+})
+
+describe('very large columns', () => {
+  const spec = (table) => BACKUP_TABLES.find((item) => item.table === table)
+
+  it('does not copy the claim attachment text, but copies everything else on a claim', () => {
+    const columns = spec('nhis_claims').columns.split(',')
+    expect(columns).not.toContain('claimit_attachment_base64')
+    expect(columns).toEqual(expect.arrayContaining(['id', 'organization_id', 'claim_number', 'status', 'ccc_no', 'claimit_attachment_file_name']))
+    expect(new Set(columns).size).toBe(columns.length)
+  })
+
+  it('leaves out the history rows that each hold a whole attachment', () => {
+    expect(spec('nhis_claim_corrections').leaveOut).toEqual({ column: 'field_name', value: 'claimit_attachment_base64' })
+  })
+
+  it('reads big-row tables in small pages', async () => {
+    const { io, reads } = makeIo({ deleted_records: rowsOf(25) })
+    await runToEnd(io, { tables: [spec('deleted_records')] })
+    expect(Math.max(...reads.map((read) => read.limit))).toBe(10)
+  })
+
+  it('says in every manifest what was left out', async () => {
+    const { io } = makeIo({ drugs: rowsOf(1), sales: [], audit_logs: [] })
+    const { state } = await runToEnd(io, { tables: specs })
+    const manifest = buildManifest(state, new Date(Date.UTC(2026, 11, 23, 2, 5, 0)), 3)
+    expect(manifest.leftOut).toEqual(BACKUP_LEFT_OUT)
+    expect(manifest.leftOut.length).toBeGreaterThan(0)
   })
 })
