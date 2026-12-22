@@ -1,0 +1,33 @@
+.festive-admin { display: grid; gap: 16px; }
+.festive-admin-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; display: grid; gap: 10px; }
+.festive-admin-card h2 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
+.festive-admin-card-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.festive-admin-card p { margin: 0; line-height: 1.5; }
+.festive-admin-muted { color: #6b7280; font-size: 0.9rem; }
+.festive-admin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.festive-admin-alert, .festive-admin-notice { padding: 10px 12px; border-radius: 8px; font-size: 0.95rem; }
+.festive-admin-alert { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+.festive-admin-notice { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+.festive-admin-list, .festive-admin-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.festive-admin-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 8px 0; border-bottom: 1px solid #f3f4f6; }
+.festive-admin-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid #f3f4f6; }
+.festive-admin-row-main { display: grid; gap: 2px; min-width: 220px; flex: 1 1 260px; }
+.festive-admin-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.festive-admin .btn { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.festive-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.festive-switch input { width: 20px; height: 20px; }
+.festive-days { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+.festive-days select { min-height: 40px; }
+.festive-admin-form { display: grid; gap: 12px; }
+.festive-admin-form label { display: grid; gap: 4px; font-size: 0.92rem; font-weight: 600; }
+.festive-admin-form input:not([type='checkbox']), .festive-admin-form select, .festive-admin-form textarea { min-height: 44px; font-weight: 400; }
+.festive-admin-form .festive-switch { display: flex; font-weight: 400; }
+.festive-admin-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.festive-admin-art { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.festive-admin-art > span { flex-basis: 100%; font-size: 0.92rem; font-weight: 600; }
+.festive-admin-art img { width: 56px; height: 56px; object-fit: contain; border: 1px solid #e5e7eb; border-radius: 8px; }
+.festive-admin-form-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.festive-danger { color: #b91c1c; margin-right: auto; }
+.festive-admin-preview { display: grid; gap: 8px; padding: 12px; background: #f9fafb; border-radius: 10px; }
+.festive-ribbon--sample { position: static; height: 4px; border-radius: 2px; }
+@media (max-width: 640px) { .festive-admin-pair { grid-template-columns: 1fr; } .festive-admin-row-actions .btn { flex: 1 1 auto; justify-content: center; } }
