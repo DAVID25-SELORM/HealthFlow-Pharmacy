@@ -199,7 +199,7 @@
 
 .user-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   min-width: 0;
 }
@@ -222,7 +222,7 @@
 
 .user-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 230px);
   gap: 1rem;
   align-items: start;
   border: 1px solid rgba(22, 160, 133, 0.2);
@@ -356,6 +356,11 @@
 .user-edit-button {
   min-height: 38px;
   white-space: nowrap;
+}
+
+.user-actions .btn {
+  width: 100%;
+  white-space: normal;
 }
 
 .offline-pin-enrollment {
