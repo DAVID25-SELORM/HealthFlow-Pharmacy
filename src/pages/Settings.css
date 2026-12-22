@@ -199,7 +199,7 @@
 
 .user-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   min-width: 0;
 }
@@ -222,7 +222,7 @@
 
 .user-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 230px);
   gap: 1rem;
   align-items: start;
   border: 1px solid rgba(22, 160, 133, 0.2);
@@ -358,6 +358,11 @@
   white-space: nowrap;
 }
 
+.user-actions .btn {
+  width: 100%;
+  white-space: normal;
+}
+
 .offline-pin-enrollment {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
@@ -480,6 +485,7 @@
   gap: 0.8rem;
 }
 
+.settings-staff-form > .settings-roles-group,
 .settings-staff-form > .settings-privileges-group,
 .settings-staff-form > .settings-helper,
 .settings-staff-form > button {
@@ -488,6 +494,10 @@
 
 .settings-staff-form .settings-form-row {
   display: contents;
+}
+
+.settings-staff-form .settings-role-options {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
 .settings-staff-form .settings-privileges-group {
