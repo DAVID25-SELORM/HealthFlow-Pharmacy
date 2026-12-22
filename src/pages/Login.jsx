@@ -1,3 +1,4 @@
+import FestiveLoginGreeting from '../festive/FestiveLoginGreeting'
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import Seo from '../components/Seo/Seo'
@@ -196,6 +197,7 @@ const Login = () => {
           height="320"
           fetchPriority="high"
         />
+        <FestiveLoginGreeting />
         <span className="login-welcome">Welcome back 👋</span><h1>{mode === 'sign-in' ? 'Sign in to HealthFlow' : 'HealthFlow'}</h1>
         <p className="subtitle">
           {mode === 'reset'

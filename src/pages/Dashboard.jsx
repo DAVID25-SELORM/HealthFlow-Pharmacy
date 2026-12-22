@@ -26,6 +26,7 @@ import { useBranchScope } from '../hooks/useBranchScope'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { CLAIMS_ROLES, INVENTORY_ROLES, NHIS_ROLES, PATIENT_ROLES, SALES_ROLES, hasRole } from '../utils/roles'
 import { STOCK_SEVERITY, getStockSeverity } from '../utils/reorderCentre'
+import FestiveBanner from '../festive/FestiveBanner'
 import './Dashboard.css'
 import '../styles/dashboardDesign.css'
 
@@ -705,6 +706,7 @@ const Dashboard = () => {
 
   return (
     <div className="dashboard dashboard-surface">
+      <FestiveBanner />
       <section className="dashboard-hero">
         <div className="hero-copy">
           <div className="hero-eyebrow">

@@ -5,6 +5,7 @@ import TwoStepGate from './components/Auth/TwoStepGate'
 import RoleRoute from './components/Auth/RoleRoute'
 import { useAuth } from './context/AuthContext'
 import { useTenant } from './context/TenantContext'
+import { FestiveProvider } from './festive/FestiveContext'
 import {
   ACCOUNTING_ROLES,
   ACTIVITY_LOG_ROLES,
@@ -85,6 +86,7 @@ function App() {
   const { canUseClaims, canUsePurchases, canUseNhis, canUseAccounting, organizationType } = useTenant()
   const isChemicalShop = organizationType === 'chemical_shop'
   return (
+    <FestiveProvider>
     <Router>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
@@ -310,6 +312,7 @@ function App() {
         </Routes>
       </Suspense>
     </Router>
+    </FestiveProvider>
   )
 }
 
