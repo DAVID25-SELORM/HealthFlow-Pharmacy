@@ -23,7 +23,7 @@ describe('getAutomaticBackupStatus', () => {
 
 describe('describeIncompleteBackup', () => {
   it('is silent for a complete backup', () => {
-    expect(describeIncompleteBackup({ skippedTables: [], truncatedTables: [] })).toBe('')
+    expect(describeIncompleteBackup({ skippedTables: [] })).toBe('')
     expect(describeIncompleteBackup(null)).toBe('')
   })
 
@@ -31,12 +31,10 @@ describe('describeIncompleteBackup', () => {
     expect(describeIncompleteBackup({ skippedTables: [{ table: 'x', reason: 'relation "x" does not exist' }] })).toBe('')
   })
 
-  it('names tables that were cut off or unreadable', () => {
+  it('names tables that could not be read', () => {
     const message = describeIncompleteBackup({
-      truncatedTables: [{ table: 'audit_logs', rowsSaved: 100000 }],
       skippedTables: [{ table: 'sales', reason: 'canceling statement due to statement timeout' }],
     })
-    expect(message).toMatch(/audit_logs/)
     expect(message).toMatch(/sales/)
   })
 })

@@ -1,3 +1,4 @@
+import { Zip, ZipDeflate } from 'fflate'
 import { invokeSupabaseFunction, invokeSupabaseFunctionResponse } from '../lib/supabase'
 
 const BACKUP_ADMIN_FUNCTION = 'backup-admin'
@@ -23,12 +24,77 @@ export const listOnlineBackups = async () => {
   return Array.isArray(response.backups) ? response.backups : []
 }
 
-export const createOnlineBackup = async () => {
-  const response = await invokeBackupAdmin({ action: 'create_online_backup' })
-  return response.backup || null
+// Backups are made a few thousand rows at a time (a big pharmacy cannot be saved in one go),
+// so this keeps asking for the next step until the server says the backup is finished.
+// onProgress receives { tablesDone, tablesTotal, rowsSaved } after every step.
+export const MAX_BACKUP_STEPS = 600
+const BUSY_RETRY_MS = 4000
+
+export const createOnlineBackup = async ({ onProgress, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) => {
+  let response = await invokeBackupAdmin({ action: 'create_online_backup' })
+  const runName = response.runName
+
+  for (let step = 0; step < MAX_BACKUP_STEPS; step += 1) {
+    if (response.done) return response.backup || null
+    if (response.progress && onProgress) onProgress(response.progress)
+    if (response.busy) await wait(BUSY_RETRY_MS)
+    response = await invokeBackupAdmin({ action: 'continue_online_backup', runName })
+  }
+
+  throw new Error('The backup is taking too long. It has been saved so far; press Backup Online again to continue with a new one.')
+}
+
+const saveBlob = (blob, fileName) => {
+  const objectUrl = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.setAttribute('download', fileName)
+  document.body.appendChild(anchor)
+  anchor.click()
+  document.body.removeChild(anchor)
+  URL.revokeObjectURL(objectUrl)
+}
+
+// A folder backup is many part files. Fetch them and bundle them into one zip for the person.
+export const zipBackupFiles = async (files, fetchFile = fetch) => {
+  const chunks = []
+  let failure = null
+  const zip = new Zip((error, chunk) => {
+    if (error) failure = error
+    else chunks.push(chunk)
+  })
+
+  for (const file of files) {
+    const response = await fetchFile(file.signedUrl)
+    if (!response.ok) throw new Error(`Could not download ${file.name} (${response.status}).`)
+    const entry = new ZipDeflate(file.name, { level: 3 })
+    zip.add(entry)
+    entry.push(new Uint8Array(await response.arrayBuffer()), true)
+  }
+
+  zip.end()
+  if (failure) throw failure
+  return new Blob(chunks, { type: 'application/zip' })
+}
+
+const downloadBackupFolder = async (backup) => {
+  const response = await invokeBackupAdmin({
+    action: 'create_backup_set_download_urls',
+    runName: backup.fileName,
+  })
+  const files = Array.isArray(response.files) ? response.files : []
+  if (!files.length) throw new Error('This backup has no files to download.')
+
+  const blob = await zipBackupFiles(files)
+  saveBlob(blob, `${response.fileName || backup.fileName}.zip`)
 }
 
 export const downloadOnlineBackup = async (backup) => {
+  if (backup?.isSet) {
+    await downloadBackupFolder(backup)
+    return
+  }
+
   const path = String(backup?.path || '').trim()
   if (!path) {
     throw new Error('Online backup path is missing.')
@@ -49,14 +115,7 @@ export const downloadOnlineBackup = async (backup) => {
     throw new Error('Online backup download was empty. Please create a fresh backup and try again.')
   }
 
-  const objectUrl = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = objectUrl
-  anchor.setAttribute('download', fileName)
-  document.body.appendChild(anchor)
-  anchor.click()
-  document.body.removeChild(anchor)
-  URL.revokeObjectURL(objectUrl)
+  saveBlob(blob, fileName)
 }
 
 const getFileNameFromContentDisposition = (value) => {

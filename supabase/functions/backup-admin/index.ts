@@ -5,12 +5,17 @@ import {
   AUTO_BACKUPS_TO_KEEP,
   BACKUP_BUCKET,
   BACKUP_TABLES,
-  autoBackupsToDelete,
-  backupFileName,
+  MANIFEST_FILE,
+  PROGRESS_FILE,
+  advanceBackupRun,
   backupKindFromName,
-  isAutoBackupDue,
-  readAllBackupPages,
+  backupProgress,
+  backupRunsToDelete,
+  buildManifest,
+  newBackupState,
+  planAutomaticBackup,
 } from '../_shared/onlineBackup.ts'
+import type { BackupKind, BackupState, BackupTableSpec, RunFolder } from '../_shared/onlineBackup.ts'
 
 type RequesterProfile = {
   id: string
@@ -113,167 +118,250 @@ const ensureBucket = async (adminClient: ReturnType<typeof createAdminClient>) =
   }
 }
 
-const readTableRows = async (
-  adminClient: ReturnType<typeof createAdminClient>,
-  spec: { table: string; filter: string; orderBy?: string },
-  organizationId: string
-) => {
-  const result = await readAllBackupPages(
-    async (from, to, orderBy) => {
-      let query = adminClient.from(spec.table).select('*').eq(spec.filter, organizationId)
-      if (orderBy) query = query.order(orderBy, { ascending: true })
-      return await query.range(from, to)
-    },
-    spec.orderBy || 'id'
-  )
+type AdminClient = ReturnType<typeof createAdminClient>
 
-  return { table: spec.table, ...result }
+const SET_NAME_PATTERN = /^healthflow-(?:auto|online)-backup-\d{8}T\d{6}Z$/
+const MANUAL_SET_NAME_PATTERN = /^healthflow-online-backup-\d{8}T\d{6}Z$/
+const STEP_LOCK_MINUTES = 3
+const SIGNED_URL_SECONDS = 60 * 60
+
+const backupFiles = (admin: AdminClient) => admin.storage.from(BACKUP_BUCKET)
+
+const readJsonFile = async (admin: AdminClient, path: string) => {
+  const { data, error } = await backupFiles(admin).download(path)
+  if (error || !data) return null
+  try {
+    return JSON.parse(await data.text())
+  } catch {
+    return null
+  }
 }
 
-type BackupSummary = {
-  bucket: string
-  path: string
-  fileName: string
-  kind: 'automatic' | 'manual'
-  sizeBytes: number
-  createdAt: string
-  startedAt: string
-  rowCounts: Record<string, number>
-  skippedTables: Array<{ table: string; reason: string }>
-  truncatedTables: Array<{ table: string; rowsSaved: number }>
+// Saves a JSON file (replacing any earlier one of the same name) and returns its size in bytes.
+const writeJsonFile = async (admin: AdminClient, path: string, value: unknown) => {
+  const blob = new Blob([JSON.stringify(value)], { type: 'application/json' })
+  const { error } = await backupFiles(admin).upload(path, blob, {
+    contentType: 'application/json',
+    upsert: true,
+  })
+  if (error) throw error
+  return blob.size
 }
 
-// Saves one pharmacy's records as a single file. Used by the Backup Online button and by the
-// nightly run, so both produce the same kind of file.
-const writeOnlineBackup = async (
-  adminClient: ReturnType<typeof createAdminClient>,
+// The backup folders a pharmacy has, newest first, each marked complete once it has a manifest.
+const listRunFolders = async (
+  admin: AdminClient,
   organizationId: string,
-  kind: 'automatic' | 'manual',
-  createdBy: { id: string; email: string; role: string } | null
-): Promise<BackupSummary> => {
-  await ensureBucket(adminClient)
+  search?: string
+): Promise<RunFolder[]> => {
+  const { data, error } = await backupFiles(admin).list(organizationId, {
+    limit: 1000,
+    ...(search ? { search } : {}),
+    sortBy: { column: 'name', order: 'desc' },
+  })
+  if (error) throw error
 
-  const startedAt = new Date().toISOString()
-  const tables: Record<string, unknown[]> = {}
-  const skippedTables: Array<{ table: string; reason: string }> = []
-  const truncatedTables: Array<{ table: string; rowsSaved: number }> = []
-  const unorderedTables: string[] = []
+  const folders = (data || [])
+    .filter((item) => item.id === null && SET_NAME_PATTERN.test(item.name))
+    .slice(0, 40)
 
-  for (const spec of BACKUP_TABLES) {
-    const result = await readTableRows(adminClient, spec, organizationId)
+  const runs: RunFolder[] = []
+  for (const folder of folders) {
+    const { data: inside, error: insideError } = await backupFiles(admin).list(
+      `${organizationId}/${folder.name}`,
+      { limit: 1, search: MANIFEST_FILE }
+    )
+    if (insideError) throw insideError
+    runs.push({ name: folder.name, complete: (inside || []).some((file) => file.name === MANIFEST_FILE) })
+  }
+  return runs
+}
 
-    if (result.error) {
-      skippedTables.push({ table: spec.table, reason: result.error })
-      continue
+const readBackupPage = async (
+  admin: AdminClient,
+  organizationId: string,
+  spec: BackupTableSpec,
+  lastKey: string | null,
+  limit: number
+) => {
+  const orderBy = spec.orderBy || 'id'
+  let query = admin
+    .from(spec.table)
+    .select('*')
+    .eq(spec.filter, organizationId)
+    .order(orderBy, { ascending: true })
+    .limit(limit)
+  if (lastKey !== null) query = query.gt(orderBy, lastKey)
+
+  const { data, error } = await query
+  return { rows: (data || []) as Record<string, unknown>[], error }
+}
+
+const summarizeBackup = (manifest: Record<string, any>) => ({
+  bucket: BACKUP_BUCKET,
+  path: `${manifest.organizationId}/${manifest.runName}`,
+  fileName: manifest.runName,
+  kind: manifest.backupType === 'automatic' ? 'automatic' : 'manual',
+  isSet: true,
+  partCount: Array.isArray(manifest.parts) ? manifest.parts.length : 0,
+  sizeBytes: manifest.totalBytes || 0,
+  createdAt: manifest.completedAt,
+  startedAt: manifest.startedAt,
+  rowCounts: manifest.rowCounts || {},
+  skippedTables: manifest.skippedTables || [],
+})
+
+type StepOutcome =
+  | { busy: true; runName: string }
+  | { busy: false; done: false; runName: string; progress: ReturnType<typeof backupProgress> }
+  | { busy: false; done: true; runName: string; backup: ReturnType<typeof summarizeBackup> }
+
+// Does one short step of a backup: reads a few thousand rows, saves them, and stops. A pharmacy
+// is backed up by repeating this until it reports done (the browser repeats it for a manual
+// backup; the nightly timer repeats it overnight).
+const stepBackup = async (
+  admin: AdminClient,
+  organizationId: string,
+  kind: BackupKind,
+  createdBy: { id: string; email: string; role: string } | null,
+  existingRunName?: string
+): Promise<StepOutcome> => {
+  await ensureBucket(admin)
+  const now = new Date()
+
+  if (existingRunName) {
+    const finished = await readJsonFile(admin, `${organizationId}/${existingRunName}/${MANIFEST_FILE}`)
+    if (finished) {
+      return { busy: false, done: true, runName: existingRunName, backup: summarizeBackup(finished) }
+    }
+  }
+
+  const progressPathOf = (runName: string) => `${organizationId}/${runName}/${PROGRESS_FILE}`
+  const loaded: BackupState | null = existingRunName
+    ? await readJsonFile(admin, progressPathOf(existingRunName))
+    : null
+  if (existingRunName && !loaded) {
+    throw new Error('That backup could not be found. Start a new backup.')
+  }
+  if (loaded && loaded.organizationId !== organizationId) {
+    throw new Error('That backup belongs to another pharmacy.')
+  }
+
+  const state: BackupState = loaded || newBackupState(organizationId, kind, now, createdBy)
+  if (state.lockedUntil && new Date(state.lockedUntil).getTime() > now.getTime()) {
+    return { busy: true, runName: state.runName }
+  }
+
+  const progressPath = progressPathOf(state.runName)
+  await writeJsonFile(admin, progressPath, {
+    ...state,
+    lockedUntil: new Date(now.getTime() + STEP_LOCK_MINUTES * 60 * 1000).toISOString(),
+  })
+
+  try {
+    const result = await advanceBackupRun(state, {
+      readPage: (spec, lastKey, limit) => readBackupPage(admin, organizationId, spec, lastKey, limit),
+      writePart: (file, content) =>
+        writeJsonFile(admin, `${organizationId}/${state.runName}/${file}`, content),
+    })
+    const next: BackupState = { ...result.state, failures: 0, lockedUntil: null }
+
+    if (!result.done) {
+      await writeJsonFile(admin, progressPath, next)
+      return { busy: false, done: false, runName: next.runName, progress: backupProgress(next) }
     }
 
-    tables[spec.table] = result.rows
-    if (result.truncated) truncatedTables.push({ table: spec.table, rowsSaved: result.rows.length })
-    if (result.unordered) unorderedTables.push(spec.table)
-  }
-
-  const completedDate = new Date()
-  const completedAt = completedDate.toISOString()
-  const rowCounts = Object.fromEntries(
-    Object.entries(tables).map(([table, rows]) => [table, rows.length])
-  )
-  const payload = {
-    version: 2,
-    kind: 'healthflow-online-facility-backup',
-    backupType: kind,
-    createdAt: completedAt,
-    organizationId,
-    createdBy: createdBy || { id: null, email: 'automatic-nightly-backup', role: 'system' },
-    rowCounts,
-    skippedTables,
-    truncatedTables,
-    unorderedTables,
-    tables,
-  }
-  const content = JSON.stringify(payload)
-  const fileName = backupFileName(kind, completedDate)
-  const path = `${organizationId}/${fileName}`
-
-  const { error: uploadError } = await adminClient.storage
-    .from(BACKUP_BUCKET)
-    .upload(path, new Blob([content], { type: 'application/json' }), {
-      contentType: 'application/json',
-      upsert: false,
-    })
-
-  if (uploadError) throw uploadError
-
-  return {
-    bucket: BACKUP_BUCKET,
-    path,
-    fileName,
-    kind,
-    sizeBytes: new TextEncoder().encode(content).length,
-    createdAt: completedAt,
-    startedAt,
-    rowCounts,
-    skippedTables,
-    truncatedTables,
+    const manifest = buildManifest(next, new Date(), BACKUP_TABLES.length)
+    await writeJsonFile(admin, `${organizationId}/${next.runName}/${MANIFEST_FILE}`, manifest)
+    await backupFiles(admin).remove([progressPath])
+    return { busy: false, done: true, runName: next.runName, backup: summarizeBackup(manifest) }
+  } catch (error) {
+    try {
+      await writeJsonFile(admin, progressPath, {
+        ...state,
+        failures: state.failures + 1,
+        lockedUntil: null,
+      })
+    } catch (writeError) {
+      console.error('[backup-admin] could not record the failed step', writeError)
+    }
+    throw error
   }
 }
 
-const createOnlineBackup = async (
-  adminClient: ReturnType<typeof createAdminClient>,
-  requesterProfile: RequesterProfile
-) => {
+const outcomeResponse = (outcome: StepOutcome) => {
+  if (outcome.busy) {
+    return json({ busy: true, done: false, runName: outcome.runName }, 202)
+  }
+  if (outcome.done) {
+    return json({ done: true, runName: outcome.runName, backup: outcome.backup }, 200)
+  }
+  return json({ done: false, runName: outcome.runName, progress: outcome.progress }, 200)
+}
+
+const requireBackupAdmin = (requesterProfile: RequesterProfile, verb: string) => {
   if (!requesterHasRole(requesterProfile, ['admin', 'super_admin'])) {
-    return json({ error: 'Only admin or super admin users can create online backups.' }, 403)
+    return json({ error: `Only admin or super admin users can ${verb} online backups.` }, 403)
   }
   if (!requesterProfile.organization_id) {
     return json({ error: 'Admin account is missing organization context.' }, 400)
   }
+  return null
+}
 
-  const backup = await writeOnlineBackup(adminClient, requesterProfile.organization_id, 'manual', {
+const startOnlineBackup = async (admin: AdminClient, requesterProfile: RequesterProfile) => {
+  const denied = requireBackupAdmin(requesterProfile, 'create')
+  if (denied) return denied
+
+  const outcome = await stepBackup(admin, requesterProfile.organization_id!, 'manual', {
     id: requesterProfile.id,
     email: requesterProfile.email,
     role: requesterProfile.role,
   })
-
-  return json({ backup }, 201)
+  return outcomeResponse(outcome)
 }
 
-// Names of every automatic backup a pharmacy has, newest first.
-const listAutoBackupNames = async (
-  adminClient: ReturnType<typeof createAdminClient>,
-  organizationId: string
+const continueOnlineBackup = async (
+  admin: AdminClient,
+  requesterProfile: RequesterProfile,
+  payload: Record<string, unknown>
 ) => {
-  const { data, error } = await adminClient.storage
-    .from(BACKUP_BUCKET)
-    .list(organizationId, {
-      limit: 1000,
-      search: AUTO_BACKUP_PREFIX,
-      sortBy: { column: 'name', order: 'desc' },
-    })
+  const denied = requireBackupAdmin(requesterProfile, 'create')
+  if (denied) return denied
 
-  if (error) throw error
-  return (data || []).map((item) => item.name).filter((name) => name.startsWith(AUTO_BACKUP_PREFIX))
+  const runName = normalizeText(payload.runName)
+  if (!MANUAL_SET_NAME_PATTERN.test(runName)) {
+    return json({ error: 'Invalid backup name.' }, 400)
+  }
+
+  const outcome = await stepBackup(admin, requesterProfile.organization_id!, 'manual', null, runName)
+  return outcomeResponse(outcome)
 }
 
-const deleteOldAutoBackups = async (
-  adminClient: ReturnType<typeof createAdminClient>,
-  organizationId: string
-) => {
-  const names = await listAutoBackupNames(adminClient, organizationId)
-  const toDelete = autoBackupsToDelete(names, AUTO_BACKUPS_TO_KEEP)
-  if (!toDelete.length) return 0
-
-  const { error } = await adminClient.storage
-    .from(BACKUP_BUCKET)
-    .remove(toDelete.map((name) => `${organizationId}/${name}`))
-  if (error) throw error
-  return toDelete.length
+// Deletes one backup folder (every file inside it).
+const deleteBackupFolder = async (admin: AdminClient, organizationId: string, runName: string) => {
+  const folder = `${organizationId}/${runName}`
+  for (let round = 0; round < 20; round += 1) {
+    const { data, error } = await backupFiles(admin).list(folder, { limit: 1000 })
+    if (error) throw error
+    const files = (data || []).filter((item) => item.id !== null).map((item) => `${folder}/${item.name}`)
+    if (!files.length) return
+    const { error: removeError } = await backupFiles(admin).remove(files)
+    if (removeError) throw removeError
+  }
 }
 
-// Called by the nightly timer. Backs up ONE pharmacy that has no automatic backup from the
-// last 20 hours, then returns. The timer calls this every few minutes overnight, so each
-// pharmacy gets its own short run and one big pharmacy cannot hold up the others.
-const runScheduledBackup = async (adminClient: ReturnType<typeof createAdminClient>) => {
-  const { data: organizations, error } = await adminClient
+const pruneAutomaticBackups = async (admin: AdminClient, organizationId: string) => {
+  const runs = await listRunFolders(admin, organizationId)
+  const doomed = backupRunsToDelete(runs, new Date(), AUTO_BACKUPS_TO_KEEP)
+  for (const runName of doomed) await deleteBackupFolder(admin, organizationId, runName)
+  return doomed.length
+}
+
+// Called by the nightly timer about once a minute. Does ONE step of ONE pharmacy's automatic
+// backup (starting a new backup when a pharmacy has none from the last 20 hours), then returns.
+const runScheduledBackup = async (admin: AdminClient) => {
+  const { data: organizations, error } = await admin
     .from('organizations')
     .select('id')
     .order('id', { ascending: true })
@@ -282,67 +370,132 @@ const runScheduledBackup = async (adminClient: ReturnType<typeof createAdminClie
 
   const now = new Date()
   for (const organization of organizations || []) {
-    const names = await listAutoBackupNames(adminClient, organization.id)
-    if (!isAutoBackupDue(names[0], now)) continue
+    const runs = await listRunFolders(admin, organization.id, AUTO_BACKUP_PREFIX)
 
-    const backup = await writeOnlineBackup(adminClient, organization.id, 'automatic', null)
-    let deleted = 0
+    const failures: Record<string, number> = {}
+    for (const run of runs.filter((entry) => !entry.complete).slice(0, 2)) {
+      const progress = await readJsonFile(admin, `${organization.id}/${run.name}/${PROGRESS_FILE}`)
+      failures[run.name] = Number(progress?.failures || 0)
+    }
+
+    const plan = planAutomaticBackup(runs, now, (runName) => failures[runName] || 0)
+    if (plan.action === 'skip') continue
+
+    let outcome: StepOutcome
     try {
-      deleted = await deleteOldAutoBackups(adminClient, organization.id)
-    } catch (cleanupError) {
-      // The new backup is safe; old ones are removed on the next run.
-      console.error('[backup-admin] cleanup failed', cleanupError)
+      outcome = await stepBackup(
+        admin,
+        organization.id,
+        'automatic',
+        null,
+        plan.action === 'continue' ? plan.runName : undefined
+      )
+    } catch (stepError) {
+      // The failure is recorded on that backup; try the next pharmacy so one bad one cannot block the rest.
+      console.error('[backup-admin] backup step failed', organization.id, stepError)
+      continue
     }
-    if (backup.skippedTables.some((entry) => !/does not exist|schema cache/i.test(entry.reason))) {
-      console.error('[backup-admin] some tables could not be read', organization.id, backup.skippedTables)
+    if (outcome.busy) continue
+
+    let deleted = 0
+    if (outcome.done) {
+      try {
+        deleted = await pruneAutomaticBackups(admin, organization.id)
+      } catch (cleanupError) {
+        console.error('[backup-admin] cleanup failed', cleanupError)
+      }
+      const skipped = outcome.backup.skippedTables.filter(
+        (entry: { reason: string }) => !/does not exist|schema cache/i.test(entry.reason)
+      )
+      if (skipped.length) console.error('[backup-admin] some tables were not saved', organization.id, skipped)
     }
+
     return json({
       backedUp: organization.id,
-      fileName: backup.fileName,
-      sizeBytes: backup.sizeBytes,
-      truncatedTables: backup.truncatedTables,
-      deletedOldBackups: deleted,
+      runName: outcome.runName,
+      done: outcome.done,
+      ...(outcome.done ? { sizeBytes: outcome.backup.sizeBytes, deletedOldBackups: deleted } : { progress: outcome.progress }),
     })
   }
 
   return json({ backedUp: null, message: 'Every pharmacy already has a recent automatic backup.' })
 }
 
-const listOnlineBackups = async (
-  adminClient: ReturnType<typeof createAdminClient>,
-  requesterProfile: RequesterProfile
-) => {
-  if (!requesterHasRole(requesterProfile, ['admin', 'super_admin'])) {
-    return json({ error: 'Only admin or super admin users can view online backups.' }, 403)
-  }
-  if (!requesterProfile.organization_id) {
-    return json({ error: 'Admin account is missing organization context.' }, 400)
-  }
+const listOnlineBackups = async (admin: AdminClient, requesterProfile: RequesterProfile) => {
+  const denied = requireBackupAdmin(requesterProfile, 'view')
+  if (denied) return denied
 
-  await ensureBucket(adminClient)
-  const prefix = requesterProfile.organization_id
-  const { data, error } = await adminClient.storage
-    .from(BACKUP_BUCKET)
-    .list(prefix, {
-      limit: 100,
-      sortBy: { column: 'created_at', order: 'desc' },
-    })
-
+  await ensureBucket(admin)
+  const organizationId = requesterProfile.organization_id!
+  const { data, error } = await backupFiles(admin).list(organizationId, {
+    limit: 100,
+    sortBy: { column: 'name', order: 'desc' },
+  })
   if (error) throw error
 
-  return json({
-    backups: (data || [])
-      .filter((item) => item.name.endsWith('.json'))
-      .map((item) => ({
+  const backups: Record<string, unknown>[] = []
+
+  // Older backups: one file each.
+  for (const item of data || []) {
+    if (item.id !== null && item.name.endsWith('.json')) {
+      backups.push({
         bucket: BACKUP_BUCKET,
-        path: `${prefix}/${item.name}`,
+        path: `${organizationId}/${item.name}`,
         fileName: item.name,
         kind: backupKindFromName(item.name),
+        isSet: false,
         sizeBytes: item.metadata?.size || 0,
         createdAt: item.created_at || item.updated_at || null,
         updatedAt: item.updated_at || null,
-      })),
-  })
+      })
+    }
+  }
+
+  // Newer backups: a folder of parts, listed once its manifest exists.
+  const folders = (data || [])
+    .filter((item) => item.id === null && SET_NAME_PATTERN.test(item.name))
+    .slice(0, 25)
+  for (const folder of folders) {
+    const manifest = await readJsonFile(admin, `${organizationId}/${folder.name}/${MANIFEST_FILE}`)
+    if (manifest?.complete) backups.push(summarizeBackup(manifest))
+  }
+
+  backups.sort((a, b) =>
+    String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+  )
+  return json({ backups: backups.slice(0, 30) })
+}
+
+// Signed links for every file of a folder backup, so the browser can bundle them into one zip.
+const createSetDownloadUrls = async (
+  admin: AdminClient,
+  requesterProfile: RequesterProfile,
+  payload: Record<string, unknown>
+) => {
+  const denied = requireBackupAdmin(requesterProfile, 'download')
+  if (denied) return denied
+
+  const organizationId = requesterProfile.organization_id!
+  const runName = normalizeText(payload.runName)
+  if (!SET_NAME_PATTERN.test(runName)) return json({ error: 'Invalid backup name.' }, 400)
+
+  const manifest = await readJsonFile(admin, `${organizationId}/${runName}/${MANIFEST_FILE}`)
+  if (!manifest?.complete) return json({ error: 'That backup is not finished or does not exist.' }, 404)
+
+  const names: string[] = [MANIFEST_FILE, ...(manifest.parts || []).map((part: { file: string }) => part.file)]
+  const paths = names.map((name) => `${organizationId}/${runName}/${name}`)
+  const files: Array<{ name: string; signedUrl: string }> = []
+
+  for (let index = 0; index < paths.length; index += 100) {
+    const chunk = paths.slice(index, index + 100)
+    const { data, error } = await backupFiles(admin).createSignedUrls(chunk, SIGNED_URL_SECONDS)
+    if (error) throw error
+    ;(data || []).forEach((entry, position) => {
+      if (entry.signedUrl) files.push({ name: names[index + position], signedUrl: entry.signedUrl })
+    })
+  }
+
+  return json({ fileName: runName, files })
 }
 
 const createDownloadUrl = async (
@@ -463,10 +616,16 @@ Deno.serve(async (request) => {
     const action = normalizeText(payload.action)
 
     if (action === 'create_online_backup') {
-      return await createOnlineBackup(adminClient, requesterProfile)
+      return await startOnlineBackup(adminClient, requesterProfile)
+    }
+    if (action === 'continue_online_backup') {
+      return await continueOnlineBackup(adminClient, requesterProfile, payload)
     }
     if (action === 'list_online_backups') {
       return await listOnlineBackups(adminClient, requesterProfile)
+    }
+    if (action === 'create_backup_set_download_urls') {
+      return await createSetDownloadUrls(adminClient, requesterProfile, payload)
     }
     if (action === 'create_online_backup_download_url') {
       return await createDownloadUrl(adminClient, requesterProfile, payload)

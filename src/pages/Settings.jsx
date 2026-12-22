@@ -594,6 +594,7 @@ const Settings = () => {
   const [backupCreating, setBackupCreating] = useState(false)
   const [backupDownloading, setBackupDownloading] = useState('')
   const [onlineBackups, setOnlineBackups] = useState([])
+  const [onlineBackupProgress, setOnlineBackupProgress] = useState(null)
   const [onlineBackupLoading, setOnlineBackupLoading] = useState(false)
   const [onlineBackupCreating, setOnlineBackupCreating] = useState(false)
   const [onlineBackupDownloading, setOnlineBackupDownloading] = useState('')
@@ -1053,7 +1054,8 @@ const Settings = () => {
   const handleCreateOnlineBackup = async () => {
     try {
       setOnlineBackupCreating(true)
-      const backup = await createOnlineBackup()
+      setOnlineBackupProgress(null)
+      const backup = await createOnlineBackup({ onProgress: setOnlineBackupProgress })
       await loadOnlineBackups({ silent: true })
       notify(`Online backup created: ${getBackupFileName(backup) || 'latest online backup'}`, 'success')
       const incomplete = describeIncompleteBackup(backup)
@@ -1062,6 +1064,7 @@ const Settings = () => {
       notify(onlineError.message || 'Unable to create online backup.', 'error')
     } finally {
       setOnlineBackupCreating(false)
+      setOnlineBackupProgress(null)
     }
   }
 
@@ -2263,7 +2266,11 @@ const Settings = () => {
                   disabled={onlineBackupCreating}
                 >
                   <Database size={16} />
-                  {onlineBackupCreating ? 'Creating...' : 'Backup Online'}
+                  {onlineBackupCreating
+                    ? (onlineBackupProgress
+                      ? `Backing up... ${onlineBackupProgress.tablesDone}/${onlineBackupProgress.tablesTotal} tables`
+                      : 'Creating...')
+                    : 'Backup Online'}
                 </button>
                 <button
                   className="btn btn-outline"
@@ -2295,7 +2302,7 @@ const Settings = () => {
                           disabled={onlineBackupDownloading === fileName}
                         >
                           <Download size={14} />
-                          Save
+                          {backup.isSet ? 'Save (zip)' : 'Save'}
                         </button>
                       </div>
                     )

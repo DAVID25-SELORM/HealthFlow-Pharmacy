@@ -22,18 +22,9 @@ export const getAutomaticBackupStatus = (latestAutomatic, now = new Date()) => {
 
 // A backup that left something out must say so. Returns '' when it is complete.
 export const describeIncompleteBackup = (backup) => {
-  const parts = []
-
-  const truncated = Array.isArray(backup?.truncatedTables) ? backup.truncatedTables : []
-  if (truncated.length) {
-    parts.push(`only partly saved because they are very large: ${truncated.map((entry) => entry.table).join(', ')}`)
-  }
-
   const skipped = (Array.isArray(backup?.skippedTables) ? backup.skippedTables : [])
     .filter((entry) => !MISSING_TABLE_REASON.test(String(entry?.reason || '')))
-  if (skipped.length) {
-    parts.push(`could not be read: ${skipped.map((entry) => entry.table).join(', ')}`)
-  }
+  if (!skipped.length) return ''
 
-  return parts.length ? `The backup was saved, but some records are incomplete (${parts.join('; ')}). Tell support.` : ''
+  return `The backup was saved, but some records could not be read (${skipped.map((entry) => entry.table).join(', ')}). Tell support.`
 }
