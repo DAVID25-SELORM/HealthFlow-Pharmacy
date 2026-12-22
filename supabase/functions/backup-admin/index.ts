@@ -1,9 +1,16 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
-
-const BACKUP_BUCKET = 'facility-backups'
-const PAGE_SIZE = 1000
-const MAX_PAGES_PER_TABLE = 100
+import {
+  AUTO_BACKUP_PREFIX,
+  AUTO_BACKUPS_TO_KEEP,
+  BACKUP_BUCKET,
+  BACKUP_TABLES,
+  autoBackupsToDelete,
+  backupFileName,
+  backupKindFromName,
+  isAutoBackupDue,
+  readAllBackupPages,
+} from '../_shared/onlineBackup.ts'
 
 type RequesterProfile = {
   id: string
@@ -12,39 +19,6 @@ type RequesterProfile = {
   assigned_roles: string[]
   organization_id: string | null
 }
-
-type BackupTableSpec = {
-  table: string
-  filter: 'id' | 'organization_id' | 'seller_organization_id' | 'buyer_organization_id'
-}
-
-const BACKUP_TABLES: BackupTableSpec[] = [
-  { table: 'organizations', filter: 'id' },
-  { table: 'pharmacy_settings', filter: 'organization_id' },
-  { table: 'branches', filter: 'organization_id' },
-  { table: 'users', filter: 'organization_id' },
-  { table: 'drugs', filter: 'organization_id' },
-  { table: 'patients', filter: 'organization_id' },
-  { table: 'sales', filter: 'organization_id' },
-  { table: 'sale_items', filter: 'organization_id' },
-  { table: 'claims', filter: 'organization_id' },
-  { table: 'nhis_claims', filter: 'organization_id' },
-  { table: 'nhis_claim_medicines', filter: 'organization_id' },
-  { table: 'nhis_claim_services', filter: 'organization_id' },
-  { table: 'nhis_clinical_rules', filter: 'organization_id' },
-  { table: 'nhia_configuration', filter: 'organization_id' },
-  { table: 'purchases', filter: 'organization_id' },
-  { table: 'purchase_items', filter: 'organization_id' },
-  { table: 'expenses', filter: 'organization_id' },
-  { table: 'expense_categories', filter: 'organization_id' },
-  { table: 'cashbook_entries', filter: 'organization_id' },
-  { table: 'shifts', filter: 'organization_id' },
-  { table: 'receivables', filter: 'organization_id' },
-  { table: 'receivable_payments', filter: 'organization_id' },
-  { table: 'audit_logs', filter: 'organization_id' },
-  { table: 'epharmacy_orders', filter: 'seller_organization_id' },
-  { table: 'epharmacy_order_items', filter: 'seller_organization_id' },
-]
 
 const json = (body: Record<string, unknown>, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -85,6 +59,15 @@ const createAdminClient = (supabaseUrl: string, serviceRoleKey: string) =>
   createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
+
+const constantTimeEqual = (a: string, b: string) => {
+  const left = new TextEncoder().encode(a)
+  const right = new TextEncoder().encode(b)
+  if (left.length !== right.length) return false
+  let difference = 0
+  for (let index = 0; index < left.length; index += 1) difference |= left[index] ^ right[index]
+  return difference === 0
+}
 
 const requesterHasRole = (profile: RequesterProfile, roles: string[]) =>
   roles.some((role) => role === profile.role || profile.assigned_roles.includes(role))
@@ -130,48 +113,108 @@ const ensureBucket = async (adminClient: ReturnType<typeof createAdminClient>) =
   }
 }
 
-const isMissingTableOrColumn = (error: unknown) => {
-  const message = String((error as any)?.message || (error as any)?.details || '').toLowerCase()
-  const code = String((error as any)?.code || '')
-  return (
-    code === '42P01' ||
-    code === '42703' ||
-    code === 'PGRST204' ||
-    message.includes('does not exist') ||
-    message.includes('schema cache') ||
-    message.includes('column')
-  )
-}
-
 const readTableRows = async (
   adminClient: ReturnType<typeof createAdminClient>,
-  table: string,
-  filter: string,
+  spec: { table: string; filter: string; orderBy?: string },
   organizationId: string
 ) => {
-  const rows: unknown[] = []
-  for (let page = 0; page < MAX_PAGES_PER_TABLE; page += 1) {
-    const from = page * PAGE_SIZE
-    const to = from + PAGE_SIZE - 1
-    const { data, error } = await adminClient
-      .from(table)
-      .select('*')
-      .eq(filter, organizationId)
-      .range(from, to)
+  const result = await readAllBackupPages(
+    async (from, to, orderBy) => {
+      let query = adminClient.from(spec.table).select('*').eq(spec.filter, organizationId)
+      if (orderBy) query = query.order(orderBy, { ascending: true })
+      return await query.range(from, to)
+    },
+    spec.orderBy || 'id'
+  )
 
-    if (error) {
-      if (isMissingTableOrColumn(error)) {
-        return { table, rows: [], skipped: true, reason: error.message || 'Table or scope column unavailable.' }
-      }
-      return { table, rows: [], skipped: true, reason: error.message || 'Unable to read table.' }
+  return { table: spec.table, ...result }
+}
+
+type BackupSummary = {
+  bucket: string
+  path: string
+  fileName: string
+  kind: 'automatic' | 'manual'
+  sizeBytes: number
+  createdAt: string
+  startedAt: string
+  rowCounts: Record<string, number>
+  skippedTables: Array<{ table: string; reason: string }>
+  truncatedTables: Array<{ table: string; rowsSaved: number }>
+}
+
+// Saves one pharmacy's records as a single file. Used by the Backup Online button and by the
+// nightly run, so both produce the same kind of file.
+const writeOnlineBackup = async (
+  adminClient: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+  kind: 'automatic' | 'manual',
+  createdBy: { id: string; email: string; role: string } | null
+): Promise<BackupSummary> => {
+  await ensureBucket(adminClient)
+
+  const startedAt = new Date().toISOString()
+  const tables: Record<string, unknown[]> = {}
+  const skippedTables: Array<{ table: string; reason: string }> = []
+  const truncatedTables: Array<{ table: string; rowsSaved: number }> = []
+  const unorderedTables: string[] = []
+
+  for (const spec of BACKUP_TABLES) {
+    const result = await readTableRows(adminClient, spec, organizationId)
+
+    if (result.error) {
+      skippedTables.push({ table: spec.table, reason: result.error })
+      continue
     }
 
-    const pageRows = data || []
-    rows.push(...pageRows)
-    if (pageRows.length < PAGE_SIZE) break
+    tables[spec.table] = result.rows
+    if (result.truncated) truncatedTables.push({ table: spec.table, rowsSaved: result.rows.length })
+    if (result.unordered) unorderedTables.push(spec.table)
   }
 
-  return { table, rows, skipped: false }
+  const completedDate = new Date()
+  const completedAt = completedDate.toISOString()
+  const rowCounts = Object.fromEntries(
+    Object.entries(tables).map(([table, rows]) => [table, rows.length])
+  )
+  const payload = {
+    version: 2,
+    kind: 'healthflow-online-facility-backup',
+    backupType: kind,
+    createdAt: completedAt,
+    organizationId,
+    createdBy: createdBy || { id: null, email: 'automatic-nightly-backup', role: 'system' },
+    rowCounts,
+    skippedTables,
+    truncatedTables,
+    unorderedTables,
+    tables,
+  }
+  const content = JSON.stringify(payload)
+  const fileName = backupFileName(kind, completedDate)
+  const path = `${organizationId}/${fileName}`
+
+  const { error: uploadError } = await adminClient.storage
+    .from(BACKUP_BUCKET)
+    .upload(path, new Blob([content], { type: 'application/json' }), {
+      contentType: 'application/json',
+      upsert: false,
+    })
+
+  if (uploadError) throw uploadError
+
+  return {
+    bucket: BACKUP_BUCKET,
+    path,
+    fileName,
+    kind,
+    sizeBytes: new TextEncoder().encode(content).length,
+    createdAt: completedAt,
+    startedAt,
+    rowCounts,
+    skippedTables,
+    truncatedTables,
+  }
 }
 
 const createOnlineBackup = async (
@@ -185,71 +228,84 @@ const createOnlineBackup = async (
     return json({ error: 'Admin account is missing organization context.' }, 400)
   }
 
-  await ensureBucket(adminClient)
+  const backup = await writeOnlineBackup(adminClient, requesterProfile.organization_id, 'manual', {
+    id: requesterProfile.id,
+    email: requesterProfile.email,
+    role: requesterProfile.role,
+  })
 
-  const startedAt = new Date().toISOString()
-  const tables: Record<string, unknown[]> = {}
-  const skippedTables: Array<{ table: string; reason: string }> = []
+  return json({ backup }, 201)
+}
 
-  for (const spec of BACKUP_TABLES) {
-    const result = await readTableRows(
-      adminClient,
-      spec.table,
-      spec.filter,
-      requesterProfile.organization_id
-    )
-
-    if (result.skipped) {
-      skippedTables.push({ table: spec.table, reason: String(result.reason || 'Skipped') })
-      continue
-    }
-
-    tables[spec.table] = result.rows
-  }
-
-  const completedAt = new Date().toISOString()
-  const rowCounts = Object.fromEntries(
-    Object.entries(tables).map(([table, rows]) => [table, rows.length])
-  )
-  const payload = {
-    version: 1,
-    kind: 'healthflow-online-facility-backup',
-    createdAt: completedAt,
-    organizationId: requesterProfile.organization_id,
-    createdBy: {
-      id: requesterProfile.id,
-      email: requesterProfile.email,
-      role: requesterProfile.role,
-    },
-    rowCounts,
-    skippedTables,
-    tables,
-  }
-  const content = JSON.stringify(payload, null, 2)
-  const stamp = completedAt.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
-  const path = `${requesterProfile.organization_id}/healthflow-online-backup-${stamp}.json`
-
-  const { error: uploadError } = await adminClient.storage
+// Names of every automatic backup a pharmacy has, newest first.
+const listAutoBackupNames = async (
+  adminClient: ReturnType<typeof createAdminClient>,
+  organizationId: string
+) => {
+  const { data, error } = await adminClient.storage
     .from(BACKUP_BUCKET)
-    .upload(path, new Blob([content], { type: 'application/json' }), {
-      contentType: 'application/json',
-      upsert: false,
+    .list(organizationId, {
+      limit: 1000,
+      search: AUTO_BACKUP_PREFIX,
+      sortBy: { column: 'name', order: 'desc' },
     })
 
-  if (uploadError) throw uploadError
+  if (error) throw error
+  return (data || []).map((item) => item.name).filter((name) => name.startsWith(AUTO_BACKUP_PREFIX))
+}
 
-  return json({
-    backup: {
-      bucket: BACKUP_BUCKET,
-      path,
-      fileName: path.split('/').pop(),
-      sizeBytes: new TextEncoder().encode(content).length,
-      createdAt: completedAt,
-      startedAt,
-      rowCounts,
-      skippedTables,
-    },
-  }, 201)
+const deleteOldAutoBackups = async (
+  adminClient: ReturnType<typeof createAdminClient>,
+  organizationId: string
+) => {
+  const names = await listAutoBackupNames(adminClient, organizationId)
+  const toDelete = autoBackupsToDelete(names, AUTO_BACKUPS_TO_KEEP)
+  if (!toDelete.length) return 0
+
+  const { error } = await adminClient.storage
+    .from(BACKUP_BUCKET)
+    .remove(toDelete.map((name) => `${organizationId}/${name}`))
+  if (error) throw error
+  return toDelete.length
+}
+
+// Called by the nightly timer. Backs up ONE pharmacy that has no automatic backup from the
+// last 20 hours, then returns. The timer calls this every few minutes overnight, so each
+// pharmacy gets its own short run and one big pharmacy cannot hold up the others.
+const runScheduledBackup = async (adminClient: ReturnType<typeof createAdminClient>) => {
+  const { data: organizations, error } = await adminClient
+    .from('organizations')
+    .select('id')
+    .order('id', { ascending: true })
+
+  if (error) throw error
+
+  const now = new Date()
+  for (const organization of organizations || []) {
+    const names = await listAutoBackupNames(adminClient, organization.id)
+    if (!isAutoBackupDue(names[0], now)) continue
+
+    const backup = await writeOnlineBackup(adminClient, organization.id, 'automatic', null)
+    let deleted = 0
+    try {
+      deleted = await deleteOldAutoBackups(adminClient, organization.id)
+    } catch (cleanupError) {
+      // The new backup is safe; old ones are removed on the next run.
+      console.error('[backup-admin] cleanup failed', cleanupError)
+    }
+    if (backup.skippedTables.some((entry) => !/does not exist|schema cache/i.test(entry.reason))) {
+      console.error('[backup-admin] some tables could not be read', organization.id, backup.skippedTables)
+    }
+    return json({
+      backedUp: organization.id,
+      fileName: backup.fileName,
+      sizeBytes: backup.sizeBytes,
+      truncatedTables: backup.truncatedTables,
+      deletedOldBackups: deleted,
+    })
+  }
+
+  return json({ backedUp: null, message: 'Every pharmacy already has a recent automatic backup.' })
 }
 
 const listOnlineBackups = async (
@@ -268,7 +324,7 @@ const listOnlineBackups = async (
   const { data, error } = await adminClient.storage
     .from(BACKUP_BUCKET)
     .list(prefix, {
-      limit: 20,
+      limit: 100,
       sortBy: { column: 'created_at', order: 'desc' },
     })
 
@@ -281,6 +337,7 @@ const listOnlineBackups = async (
         bucket: BACKUP_BUCKET,
         path: `${prefix}/${item.name}`,
         fileName: item.name,
+        kind: backupKindFromName(item.name),
         sizeBytes: item.metadata?.size || 0,
         createdAt: item.created_at || item.updated_at || null,
         updatedAt: item.updated_at || null,
@@ -366,6 +423,21 @@ Deno.serve(async (request) => {
 
   try {
     const { supabaseUrl, supabaseAnonKey, serviceRoleKey } = getFunctionEnv()
+
+    // The nightly timer proves itself with a secret instead of a signed-in user.
+    const cronSecretHeader = request.headers.get('x-backup-cron-secret')
+    if (cronSecretHeader) {
+      const expected = Deno.env.get('BACKUP_CRON_SECRET') || ''
+      if (!expected || !constantTimeEqual(cronSecretHeader, expected)) {
+        return json({ error: 'Invalid backup timer secret.' }, 401)
+      }
+      const cronPayload = (await request.json().catch(() => ({}))) as Record<string, unknown>
+      if (normalizeText(cronPayload.action) !== 'run_scheduled_backups') {
+        return json({ error: 'Unsupported backup timer action.' }, 400)
+      }
+      return await runScheduledBackup(createAdminClient(supabaseUrl, serviceRoleKey))
+    }
+
     const authorization = request.headers.get('Authorization') || ''
     if (!authorization) {
       return json({ error: 'Authorization is required.' }, 401)

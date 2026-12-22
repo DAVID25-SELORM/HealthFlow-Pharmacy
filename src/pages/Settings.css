@@ -1372,3 +1372,13 @@
 .settings-form--grid > .settings-save-bar,
 .settings-form--grid > p,
 .settings-form--grid > small { grid-column: 1 / -1; }
+
+.backup-auto-warning {
+  margin: 0.75rem 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid #fcd34d;
+  border-radius: var(--radius);
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.85rem;
+}

@@ -39,6 +39,7 @@ import {
 import { updateOrganization, getOrganizationStats } from '../services/organizationService'
 import { buildClaimItConfigPreview, getNhiaApiSettings, removeNhiaApiCredentials, saveNhiaApiSettings, testClaimItConnection, validateNhiaConfigForMode } from '../services/nhisService'
 import { createOnlineBackup, downloadOnlineBackup, listOnlineBackups } from '../services/backupService'
+import { describeIncompleteBackup, getAutomaticBackupStatus } from '../utils/onlineBackupStatus'
 import { requestAppConfirmation } from '../utils/appDialog'
 import { MIN_PASSWORD_LENGTH } from '../utils/passwordRules'
 import { getOnlinePaymentSettings, saveOnlinePaymentSettings } from '../services/paymentService'
@@ -687,6 +688,8 @@ const Settings = () => {
   const latestBackups = databaseStatus?.latestBackups || []
   const latestBackup = latestBackups[0] || null
   const latestOnlineBackup = onlineBackups[0] || null
+  const latestAutomaticBackup = onlineBackups.find((backup) => backup.kind === 'automatic') || null
+  const automaticBackupStatus = getAutomaticBackupStatus(latestAutomaticBackup)
   // ✅ NHIA CONFIG PATCH END
 
   useEffect(() => {
@@ -1053,6 +1056,8 @@ const Settings = () => {
       const backup = await createOnlineBackup()
       await loadOnlineBackups({ silent: true })
       notify(`Online backup created: ${getBackupFileName(backup) || 'latest online backup'}`, 'success')
+      const incomplete = describeIncompleteBackup(backup)
+      if (incomplete) notify(incomplete, 'warning')
     } catch (onlineError) {
       notify(onlineError.message || 'Unable to create online backup.', 'error')
     } finally {
@@ -2210,6 +2215,7 @@ const Settings = () => {
                   <h4>Online Cloud Backup</h4>
                   <p className="settings-note">
                     Create an admin-only facility snapshot in private HealthFlow Cloud Storage for online-only users.
+                    A backup is also made automatically every night (about 2 AM), and the last 7 nightly backups are kept.
                   </p>
                 </div>
                 <span className="online-backup-count">
@@ -2227,14 +2233,18 @@ const Settings = () => {
                   <strong>{latestOnlineBackup ? formatAppDateTime(latestOnlineBackup.createdAt || latestOnlineBackup.updatedAt) : '-'}</strong>
                 </div>
                 <div>
-                  <span>Type</span>
-                  <strong>JSON</strong>
+                  <span>Last automatic</span>
+                  <strong>{latestAutomaticBackup ? formatAppDateTime(latestAutomaticBackup.createdAt || latestAutomaticBackup.updatedAt) : 'Not yet'}</strong>
                 </div>
                 <div>
                   <span>Access</span>
                   <strong>Admin only</strong>
                 </div>
               </div>
+
+              {automaticBackupStatus && (
+                <div className="backup-auto-warning" role="status">{automaticBackupStatus}</div>
+              )}
 
               <div className="backup-action-row">
                 <button
@@ -2274,7 +2284,9 @@ const Settings = () => {
                       <div className="backup-list-row" key={backup.path || fileName}>
                         <div>
                           <strong>{fileName}</strong>
-                          <span>{formatBytes(backup.sizeBytes)} - {formatAppDateTime(backup.createdAt || backup.updatedAt)}</span>
+                          <span>
+                            {backup.kind === 'automatic' ? 'Automatic' : 'Manual'} - {formatBytes(backup.sizeBytes)} - {formatAppDateTime(backup.createdAt || backup.updatedAt)}
+                          </span>
                         </div>
                         <button
                           className="btn btn-outline"
