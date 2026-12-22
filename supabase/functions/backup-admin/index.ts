@@ -187,10 +187,11 @@ const readBackupPage = async (
   const orderBy = spec.orderBy || 'id'
   let query = admin
     .from(spec.table)
-    .select('*')
+    .select(spec.columns || '*')
     .eq(spec.filter, organizationId)
     .order(orderBy, { ascending: true })
     .limit(limit)
+  if (spec.leaveOut) query = query.neq(spec.leaveOut.column, spec.leaveOut.value)
   if (lastKey !== null) query = query.gt(orderBy, lastKey)
 
   const { data, error } = await query
