@@ -485,6 +485,7 @@
   gap: 0.8rem;
 }
 
+.settings-staff-form > .settings-roles-group,
 .settings-staff-form > .settings-privileges-group,
 .settings-staff-form > .settings-helper,
 .settings-staff-form > button {
@@ -493,6 +494,10 @@
 
 .settings-staff-form .settings-form-row {
   display: contents;
+}
+
+.settings-staff-form .settings-role-options {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
 .settings-staff-form .settings-privileges-group {
