@@ -14,6 +14,7 @@ import FacilityContactReporter from '../FacilityContactReporter'
 import SubscriptionNotice from '../SubscriptionNotice'
 import BranchUpdateBanner from '../BranchUpdateBanner'
 import OfflineConnectionNotice from '../OfflineConnectionNotice'
+import FestiveRibbon from '../../festive/FestiveRibbon'
 import ClaimExportAlerts from '../ClaimExportAlerts'
 import Sidebar from './Sidebar'
 import BottomNav from './BottomNav'
@@ -137,6 +138,7 @@ const Layout = () => {
   return (
     <div className={`app-layout ${isSidebarOpen ? 'sidebar-open' : ''} ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${classicNavigation ? 'classic-nav' : ''}`}>
       <Seo noindex title="Workspace" />
+      <FestiveRibbon />
       <ProductionMetricsMonitor />
       <FacilityContactReporter />
       <Sidebar
