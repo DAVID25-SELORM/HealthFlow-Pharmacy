@@ -248,6 +248,7 @@
 }
 
 .nhis-tabs .tab-btn {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3150,6 +3151,8 @@
 }
 
 .nhis-page-tab {
+  /* Keep each tab its full width and scroll the row sideways; shrinking made the labels print over each other on phones. */
+  flex: 0 0 auto;
   min-height: 32px;
   margin-bottom: 0;
   padding: 0.35rem 0.75rem;
