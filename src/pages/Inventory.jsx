@@ -194,6 +194,7 @@ const Inventory = () => {
   const [priceEditedManually, setPriceEditedManually] = useState(false)
   const [importPreview, setImportPreview] = useState(null)
   const [importQuantityMode, setImportQuantityMode] = useState('')
+  const [importProgress, setImportProgress] = useState(null)
   const [branches, setBranches] = useState([])
   const [selectedBranchId, setSelectedBranchId] = useState('')
   const [importBranchId, setImportBranchId] = useState('')
@@ -959,6 +960,7 @@ const Inventory = () => {
       const results = await importDrugs(importPreview.validRows, {
         branchId: importBranchId,
         quantityMode: importQuantityMode,
+        onProgress: setImportProgress,
       })
       const createdCount = Array.isArray(results.created) ? results.created.length : results.successful.length
       const reactivatedCount = Array.isArray(results.reactivated) ? results.reactivated.length : 0
@@ -1006,9 +1008,12 @@ const Inventory = () => {
       await loadDrugs()
       dispatchHealthflowDataChanged()
     } catch (error) {
-      notify(`Import error: ${error.message}`, 'error')
+      notify(`Import error: ${error.message}`, 'error', 12000)
+      // some batches may already be saved, so show what is there now
+      if (error?.savedRows > 0) await loadDrugs().catch(() => {})
     } finally {
       setImporting(false)
+      setImportProgress(null)
     }
   }
 
@@ -1888,7 +1893,9 @@ const Inventory = () => {
                 onClick={handleImport}
                 disabled={importing || importPreview.validCount === 0 || !importQuantityMode}
               >
-                {importing ? 'Importing...' : `Import ${importPreview.validCount} Drug(s)`}
+                {importing
+                  ? (importProgress ? `Importing ${importProgress.done} of ${importProgress.total}...` : 'Importing...')
+                  : `Import ${importPreview.validCount} Drug(s)`}
               </button>
             </div>
           </div>

@@ -65,6 +65,34 @@ describe('INVENTORY-002 Excel import into an existing medicine', () => {
     expect(buildImportUpdate({ ...blankValues, price: 9 }, { ...blank, price: 9 }, existing, 'replace')).toMatchObject({ price: 9 })
   })
 
+  it('sends a big file in small batches, joins the results and reports progress', async () => {
+    invoke.mockReset()
+    invoke.mockImplementation(async ({ drugs }) => ({
+      created: drugs, reactivated: [], updated: [], successful: drugs, failed: [],
+    }))
+    const rows = Array.from({ length: 120 }, (_, index) => ({ name: `Drug ${index}`, quantity: 1, price: 2, expiry_date: '2030-01-01' }))
+    const progress = []
+    const result = await importDrugs(rows, { branchId: 'b2', quantityMode: 'replace', onProgress: (step) => progress.push(step) })
+    expect(invoke).toHaveBeenCalledTimes(3)
+    expect(invoke.mock.calls.map(([call]) => call.drugs.length)).toEqual([50, 50, 20])
+    expect(result.successful).toHaveLength(120)
+    expect(result.created).toHaveLength(120)
+    expect(progress).toEqual([{ done: 50, total: 120 }, { done: 100, total: 120 }, { done: 120, total: 120 }])
+  })
+
+  it('stops at the first batch that fails and says how to finish without counting stock twice', async () => {
+    invoke.mockReset()
+    invoke
+      .mockResolvedValueOnce({ created: [], reactivated: [], updated: [], successful: [{}], failed: [] })
+      .mockRejectedValueOnce(new Error('Function failed due to not having enough compute resources'))
+    const rows = Array.from({ length: 120 }, (_, index) => ({ name: `Drug ${index}`, quantity: 1, price: 2, expiry_date: '2030-01-01' }))
+    await expect(importDrugs(rows, { quantityMode: 'add' })).rejects.toMatchObject({
+      savedRows: 50,
+      message: expect.stringContaining('Replace current stock'),
+    })
+    expect(invoke).toHaveBeenCalledTimes(2)
+  })
+
   it('sends the chosen branch and quantity choice, and refuses to guess', async () => {
     await expect(importDrugs([sourceRow], { branchId: 'b2' })).rejects.toThrow('add to or replace')
     await importDrugs([sourceRow], { branchId: 'b2', quantityMode: 'add' })
