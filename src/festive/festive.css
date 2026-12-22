@@ -1,9 +1,14 @@
 /* Festive look. Adds decoration only: logo, fonts, menus and colours of the app are left alone. */
 :root { --festive-a: #1abc9c; --festive-b: #f4c542; --festive-c: #16a085; }
-:root[data-festive='christmas'], [data-festive-preview='christmas'] { --festive-a: #c0392b; --festive-b: #f4c542; --festive-c: #1f7a4d; }
+:root[data-festive='christmas'], [data-festive-preview='christmas'] { --festive-a: #9b1c1c; --festive-b: #d4a017; --festive-c: #14532d; }
 :root[data-festive='new_year'], [data-festive-preview='new_year'] { --festive-a: #c9a227; --festive-b: #1f2a44; --festive-c: #f4c542; }
 :root[data-festive='easter'], [data-festive-preview='easter'] { --festive-a: #b9a6e8; --festive-b: #f6d365; --festive-c: #7fd3a4; }
 :root[data-festive='independence_day'], [data-festive-preview='independence_day'] { --festive-a: #ce1126; --festive-b: #fcd116; --festive-c: #006b3f; }
+:root[data-festive='valentines'], [data-festive-preview='valentines'] { --festive-a: #d6336c; --festive-b: #f8b4c8; --festive-c: #9b2c5a; }
+:root[data-festive='mothers_day'], [data-festive-preview='mothers_day'] { --festive-a: #f08aa8; --festive-b: #f6d365; --festive-c: #b9a6e8; }
+:root[data-festive='fathers_day'], [data-festive-preview='fathers_day'] { --festive-a: #2f5d8a; --festive-b: #f6d365; --festive-c: #16a085; }
+:root[data-festive='eid'], [data-festive-preview='eid'] { --festive-a: #0b7a4b; --festive-b: #d4a72c; --festive-c: #ffffff; }
+:root[data-festive='health_day'], [data-festive-preview='health_day'] { --festive-a: #16a085; --festive-b: #5dade2; --festive-c: #ffffff; }
 
 .festive-ribbon {
   position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 2000; pointer-events: none;
@@ -54,3 +59,13 @@
   .festive-ribbon { display: none; }
   .festive-banner, .festive-login { border: 1px solid CanvasText; }
 }
+
+/* Christmas: a deeper, richer greeting card (the rest of the app is unchanged). */
+:root[data-festive='christmas'] .festive-banner,
+[data-festive-preview='christmas'] .festive-banner,
+:root[data-festive='christmas'] .festive-login,
+[data-festive-preview='christmas'] .festive-login {
+  background: linear-gradient(135deg, #fff8f6 0%, #f6e4e0 100%); border-color: #e3c4bf; color: #3b1010;
+}
+:root[data-festive='christmas'] .festive-banner-text span,
+[data-festive-preview='christmas'] .festive-banner-text span { color: #5c2a2a; }

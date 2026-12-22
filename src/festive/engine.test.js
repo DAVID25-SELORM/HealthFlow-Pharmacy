@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dateInZone, easterSunday, occurrenceFor, resolveActiveCelebration, upcomingCelebrations } from './engine'
+import { dateInZone, easterSunday, nthWeekday, occurrenceFor, resolveActiveCelebration, upcomingCelebrations } from './engine'
 
 const base = { is_enabled: true, start_offset_days: 0, end_offset_days: 0, priority: 0 }
 const christmas = { ...base, id: 'c', slug: 'christmas', rule_type: 'fixed', month: 12, day: 25, start_offset_days: -7, end_offset_days: 2, priority: 50 }
@@ -70,6 +70,17 @@ describe('festive engine', () => {
     expect(resolveActiveCelebration([a, b], {}, at('2026-12-24'))?.slug).toBe('b')
     const c = { ...a, slug: 'c', priority: 20, start_offset_days: -2 }
     expect(resolveActiveCelebration([c, b], {}, at('2026-12-24'))?.slug).toBe('b')
+  })
+
+  it('finds the Nth weekday of a month', () => {
+    const mothers = { ...base, id: 'm', slug: 'mothers_day', rule_type: 'weekday', month: 5, weekday: 0, nth: 2, start_offset_days: -1 }
+    expect(nthWeekday(2027, 5, 0, 2)).toBe('2027-05-09')
+    expect(nthWeekday(2026, 12, 5, 1)).toBe('2026-12-04')
+    expect(nthWeekday(2027, 5, 0, -1)).toBe('2027-05-30')
+    expect(nthWeekday(2027, 2, 1, 5)).toBeNull()
+    expect(occurrenceFor(mothers, 2027)).toEqual({ start: '2027-05-08', end: '2027-05-09' })
+    expect(resolveActiveCelebration([mothers], {}, at('2027-05-09'))?.slug).toBe('mothers_day')
+    expect(resolveActiveCelebration([mothers], {}, at('2027-05-10'))).toBeNull()
   })
 
   it('skips 29 February in a normal year and lists what is coming', () => {
