@@ -209,17 +209,44 @@ export const validateImportData = (data) => {
 /**
  * Import drugs to database in batches
  */
-export const importDrugs = async (drugs, { branchId, quantityMode } = {}) => {
+// The server saves one row at a time, so a big file in one request runs out of compute time (error 546,
+// WORKER_RESOURCE_LIMIT). The file is sent in small batches and the results are put back together.
+export const IMPORT_BATCH_SIZE = 50
+
+export const importDrugs = async (drugs, { branchId, quantityMode, onProgress } = {}) => {
   if (quantityMode !== 'add' && quantityMode !== 'replace') {
     throw new Error('Choose whether to add to or replace current stock.')
   }
 
-  return await invokeTierAccess({
-    action: 'bulk_import_drugs',
-    drugs,
-    quantityMode,
-    ...(branchId ? { branchId } : {}),
-  })
+  const merged = { created: [], reactivated: [], updated: [], successful: [], failed: [] }
+  const total = drugs.length
+
+  for (let start = 0; start < total; start += IMPORT_BATCH_SIZE) {
+    const batch = drugs.slice(start, start + IMPORT_BATCH_SIZE)
+    let result
+    try {
+      result = await invokeTierAccess({
+        action: 'bulk_import_drugs',
+        drugs: batch,
+        quantityMode,
+        ...(branchId ? { branchId } : {}),
+      })
+    } catch (error) {
+      // Adding to stock a second time would count the rows that were already saved twice, so a retry must replace.
+      const stopped = new Error(
+        `The import stopped after ${start} of ${total} rows: ${error?.message || 'the server did not answer'}. ` +
+        `Up to ${batch.length} more rows may also have been saved. To finish safely, import the same file again and choose "Replace current stock", which can be repeated without double counting.`
+      )
+      stopped.savedRows = start
+      throw stopped
+    }
+    for (const key of Object.keys(merged)) {
+      if (Array.isArray(result?.[key])) merged[key].push(...result[key])
+    }
+    onProgress?.({ done: Math.min(start + batch.length, total), total })
+  }
+
+  return merged
 }
 
 /**

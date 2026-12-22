@@ -123,7 +123,7 @@ describe('Inventory', () => {
     fireEvent.click(importButton)
 
     await waitFor(() =>
-      expect(mocks.importDrugs).toHaveBeenCalledWith(rows, { branchId: 'b2', quantityMode: 'add' })
+      expect(mocks.importDrugs).toHaveBeenCalledWith(rows, { branchId: 'b2', quantityMode: 'add', onProgress: expect.any(Function) })
     )
   })
 
@@ -149,7 +149,7 @@ describe('Inventory', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Import 1 Drug(s)' }))
 
     await waitFor(() =>
-      expect(mocks.importDrugs).toHaveBeenCalledWith(rows, { branchId: 'b2', quantityMode: 'add' })
+      expect(mocks.importDrugs).toHaveBeenCalledWith(rows, { branchId: 'b2', quantityMode: 'add', onProgress: expect.any(Function) })
     )
   })
 
