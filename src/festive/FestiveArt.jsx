@@ -1,11 +1,11 @@
 // Small inline pictures, so there is nothing extra to download. Decorative only.
 const Christmas = () => (
   <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-    <polygon points="32,6 46,26 38,26 50,42 40,42 54,58 10,58 24,42 14,42 26,26 18,26" fill="#1f7a4d" />
+    <polygon points="32,6 46,26 38,26 50,42 40,42 54,58 10,58 24,42 14,42 26,26 18,26" fill="#14532d" />
     <rect x="29" y="56" width="6" height="6" rx="1" fill="#8a5a2b" />
-    <polygon points="32,1 34,6 39,6 35,9 36,14 32,11 28,14 29,9 25,6 30,6" fill="#f4c542" />
-    <circle cx="26" cy="38" r="3" fill="#c0392b" />
-    <circle cx="39" cy="46" r="3" fill="#f4c542" />
+    <polygon points="32,1 34,6 39,6 35,9 36,14 32,11 28,14 29,9 25,6 30,6" fill="#d4a017" />
+    <circle cx="26" cy="38" r="3" fill="#9b1c1c" />
+    <circle cx="39" cy="46" r="3" fill="#d4a017" />
     <circle cx="30" cy="50" r="2.5" fill="#fff" />
   </svg>
 )
