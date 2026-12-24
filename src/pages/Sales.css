@@ -1793,3 +1793,172 @@
     justify-self: start;
   }
 }
+
+/* Clean white look (matches the Dashboard): airy cards, soft shadows, gentle motion.
+   Uses the facility's own colour. Styling only: layout, data and behaviour are unchanged. */
+.sales-page {
+  --sales-radius: 18px;
+  --sales-radius-sm: 12px;
+  --sales-shadow: 0 1px 2px rgba(16, 40, 34, 0.04), 0 8px 24px rgba(16, 40, 34, 0.06);
+  --sales-shadow-hover: 0 2px 4px rgba(16, 40, 34, 0.05), 0 12px 28px rgba(16, 40, 34, 0.1);
+}
+
+.sales-page .pos-layout {
+  gap: 1.25rem;
+}
+
+.sales-page .product-section {
+  gap: 1.15rem;
+}
+
+.sales-page .shift-panel,
+.sales-page .search-drug,
+.sales-page .patient-select-card,
+.sales-page .refund-panel,
+.sales-page .branch-server-panel,
+.sales-page .checkout-section {
+  border-color: rgba(16, 40, 34, 0.06);
+  border-radius: var(--sales-radius);
+  background: #ffffff;
+  box-shadow: var(--sales-shadow);
+}
+
+.sales-page .pos-mode-toggle {
+  padding: 4px;
+  border-radius: 14px;
+  background: #f1f5f3;
+  box-shadow: none;
+}
+
+.sales-page .pos-mode-toggle button {
+  border-radius: 10px;
+}
+
+.sales-page .drug-card {
+  border-color: rgba(16, 40, 34, 0.07);
+  border-radius: 14px;
+  background: #ffffff;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.15s ease;
+}
+
+.sales-page .drug-card:hover:not(:disabled) {
+  background: #ffffff;
+  box-shadow: var(--sales-shadow-hover);
+}
+
+.sales-page .cart-header {
+  border-bottom-color: rgba(16, 40, 34, 0.07);
+}
+
+.sales-page .item-count {
+  border-radius: 999px;
+}
+
+.sales-page .cart-item {
+  border-radius: var(--sales-radius-sm);
+}
+
+.sales-page .quantity-controls button,
+.sales-page .remove-btn,
+.sales-page .blank-slip-btn,
+.sales-page .receipt-reprint-btn,
+.sales-page .refund-btn,
+.sales-page .patient-clear-btn {
+  border-radius: 10px;
+}
+
+.sales-page .quantity-input,
+.sales-page .cash-input-shell,
+.sales-page .discount-controls input,
+.sales-page .discount-controls select,
+.sales-page .patient-combobox input,
+.sales-page .shift-close-form input,
+.sales-page .search-drug input {
+  border-radius: var(--sales-radius-sm);
+}
+
+.sales-page .payment-btn {
+  border-width: 1px;
+  border-radius: var(--sales-radius-sm);
+}
+
+.sales-page .payment-btn.active {
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.sales-page .cash-field,
+.sales-page .insurance-card,
+.sales-page .nhis-price-summary {
+  border-radius: var(--sales-radius-sm);
+}
+
+.sales-page .total-amount {
+  letter-spacing: -0.01em;
+}
+
+.sales-page .complete-sale-btn {
+  padding: 0.95rem;
+  border-radius: 14px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.sales-page .complete-sale-btn:not(:disabled) {
+  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.sales-page .complete-sale-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+  box-shadow: 0 12px 26px color-mix(in srgb, var(--primary) 36%, transparent);
+}
+
+.sale-confirmation-modal {
+  border-radius: 20px;
+}
+
+@keyframes sales-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sales-page .product-section,
+.sales-page .checkout-section {
+  animation: sales-rise 0.4s ease backwards;
+}
+
+.sales-page .checkout-section {
+  animation-delay: 0.08s;
+}
+
+@media (max-width: 768px) {
+  .sales-page {
+    --sales-radius: 16px;
+  }
+
+  .sales-page .pos-layout {
+    gap: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sales-page .product-section,
+  .sales-page .checkout-section {
+    animation: none;
+  }
+
+  .sales-page .drug-card,
+  .sales-page .complete-sale-btn {
+    transition: none;
+  }
+
+  .sales-page .drug-card:hover:not(:disabled),
+  .sales-page .complete-sale-btn:hover:not(:disabled) {
+    transform: none;
+  }
+}
