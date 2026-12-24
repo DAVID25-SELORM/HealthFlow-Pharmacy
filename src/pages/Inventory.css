@@ -1449,3 +1449,152 @@
     flex-basis: 100%;
   }
 }
+
+/* Clean white look (matches Dashboard and Sales): airy cards, soft shadows, gentle motion.
+   Styling only: layout, table density, data and behaviour are unchanged. */
+.inventory-page {
+  --inv-radius: 18px;
+  --inv-radius-sm: 12px;
+  --inv-shadow: 0 1px 2px rgba(16, 40, 34, 0.04), 0 8px 24px rgba(16, 40, 34, 0.06);
+  --inv-shadow-hover: 0 2px 4px rgba(16, 40, 34, 0.05), 0 12px 28px rgba(16, 40, 34, 0.1);
+  gap: 1.1rem;
+}
+
+.inventory-page .table-container,
+.inventory-page .pagination,
+.inventory-page .inventory-summary-card {
+  border-color: rgba(16, 40, 34, 0.06);
+  border-radius: var(--inv-radius);
+  background: #ffffff;
+  box-shadow: var(--inv-shadow);
+}
+
+.inventory-page .inventory-summary-card {
+  min-height: 92px;
+  padding: 1rem 1.1rem;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.inventory-page .inventory-summary-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--inv-shadow-hover);
+}
+
+.inventory-page .inventory-summary-card strong {
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+
+.inventory-page .btn,
+.inventory-page .branch-stock-select,
+.inventory-page .search-box,
+.inventory-page .filter-box,
+.inventory-page .inventory-local-banner,
+.inventory-page .inventory-sync-banner {
+  border-radius: var(--inv-radius-sm);
+}
+
+.inventory-page .btn {
+  min-height: 38px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.inventory-page .btn:hover:not(:disabled) {
+  box-shadow: 0 6px 16px rgba(16, 40, 34, 0.1);
+}
+
+.inventory-page .btn-primary:not(:disabled) {
+  background: linear-gradient(135deg, var(--teal) 0%, var(--teal-dark) 100%);
+  box-shadow: 0 6px 16px rgba(29, 158, 117, 0.26);
+}
+
+.inventory-page .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--teal) 0%, var(--teal-dark) 100%);
+  box-shadow: 0 10px 22px rgba(29, 158, 117, 0.32);
+}
+
+.inventory-page .search-box,
+.inventory-page .filter-box {
+  min-height: 40px;
+  background: #ffffff;
+  border-color: rgba(16, 40, 34, 0.1);
+}
+
+.inventory-page .inventory-table thead {
+  background: #f7faf9;
+}
+
+.inventory-page .inventory-table tbody tr {
+  transition: background 0.15s ease;
+}
+
+.inventory-page .inventory-table tbody tr:hover {
+  background: #f4f9f7;
+}
+
+.inventory-page .icon-btn,
+.inventory-page .page-btn {
+  border-radius: 10px;
+}
+
+.inventory-page .modal-content {
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(16, 40, 34, 0.22);
+}
+
+.inventory-page .transfer-summary,
+.inventory-page .import-errors,
+.inventory-page .valid-preview,
+.inventory-page .preview-table-wrapper {
+  border-radius: var(--inv-radius-sm);
+}
+
+@keyframes inventory-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.inventory-page .inventory-summary-grid,
+.inventory-page .table-container,
+.inventory-page .pagination {
+  animation: inventory-rise 0.4s ease backwards;
+}
+
+.inventory-page .table-container {
+  animation-delay: 0.08s;
+}
+
+.inventory-page .pagination {
+  animation-delay: 0.14s;
+}
+
+@media (max-width: 768px) {
+  .inventory-page {
+    --inv-radius: 16px;
+    gap: 0.95rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inventory-page .inventory-summary-grid,
+  .inventory-page .table-container,
+  .inventory-page .pagination {
+    animation: none;
+  }
+
+  .inventory-page .inventory-summary-card,
+  .inventory-page .btn,
+  .inventory-page .inventory-table tbody tr {
+    transition: none;
+  }
+
+  .inventory-page .inventory-summary-card:hover {
+    transform: none;
+  }
+}
