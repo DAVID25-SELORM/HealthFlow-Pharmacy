@@ -1508,3 +1508,216 @@
   box-shadow: 0 0 0 2px var(--primary);
   outline: none;
 }
+
+/* Clean white look: airy cards, soft shadows and a gentle fade-in.
+   Keeps HealthFlow's own teal. Styling only: layout, data and behaviour are unchanged. */
+.dashboard {
+  --dash-radius: 18px;
+  --dash-radius-sm: 12px;
+  --dash-shadow: 0 1px 2px rgba(16, 40, 34, 0.04), 0 8px 24px rgba(16, 40, 34, 0.06);
+  --dash-shadow-hover: 0 2px 4px rgba(16, 40, 34, 0.05), 0 14px 32px rgba(16, 40, 34, 0.1);
+  gap: 1.15rem;
+  font-size: 0.875rem;
+}
+
+.dashboard-hero,
+.chart-section,
+.activity-card,
+.dashboard .stat-card,
+.cash-inflow-card {
+  border-color: rgba(16, 40, 34, 0.06);
+  border-radius: var(--dash-radius);
+  background: #ffffff;
+  box-shadow: var(--dash-shadow);
+}
+
+.dashboard-hero {
+  gap: 1.1rem;
+  padding: 1.35rem;
+}
+
+.chart-section,
+.activity-card,
+.cash-inflow-card {
+  padding: 1.25rem;
+}
+
+.dashboard .stat-card {
+  gap: 0.85rem;
+  padding: 1.1rem;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dashboard .stat-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(16, 40, 34, 0.06);
+  box-shadow: var(--dash-shadow-hover);
+}
+
+.dashboard .stat-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--dash-radius-sm);
+}
+
+.dashboard .stat-value {
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+
+.hero-copy h1 {
+  font-size: clamp(1.6rem, 2.6vw, 2.15rem);
+}
+
+.hero-panel,
+.hero-pharmacy-brand {
+  border-radius: var(--dash-radius-sm);
+  background: #f7faf9;
+}
+
+.hero-panel-card,
+.hero-action,
+.cash-inflow-method,
+.activity-item {
+  border-radius: var(--dash-radius-sm);
+}
+
+.hero-action {
+  min-height: 72px;
+  padding: 0.85rem;
+  background: #f7faf9;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.15s ease;
+}
+
+.hero-action:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(16, 40, 34, 0.08);
+}
+
+.hero-action-primary {
+  background: linear-gradient(135deg, var(--teal) 0%, var(--teal-dark) 100%);
+  box-shadow: 0 8px 20px rgba(29, 158, 117, 0.28);
+}
+
+.hero-action-primary:hover {
+  box-shadow: 0 12px 26px rgba(29, 158, 117, 0.34);
+}
+
+.hero-action-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+}
+
+.hero-eyebrow,
+.hero-pharmacy-brand,
+.hero-chip,
+.feature-pill,
+.inline-action-btn,
+.dashboard .tab-btn {
+  border-radius: 10px;
+}
+
+.hero-chip {
+  min-height: 30px;
+  background: #f7faf9;
+}
+
+.dashboard .chart-tabs {
+  padding: 4px;
+  border-radius: 12px;
+  background: #f1f5f3;
+}
+
+.dashboard .tab-btn.active {
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(16, 40, 34, 0.12);
+}
+
+.bar {
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, var(--teal) 0%, var(--teal-dark) 100%);
+}
+
+.activity-item {
+  transition: background 0.15s ease;
+}
+
+.activity-empty-icon {
+  border-radius: 14px;
+}
+
+.cash-inflow-method {
+  padding: 0.85rem;
+}
+
+.dashboard-alert {
+  border-radius: var(--dash-radius-sm);
+}
+
+@keyframes dashboard-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dashboard > * {
+  animation: dashboard-rise 0.45s ease backwards;
+}
+
+.dashboard > *:nth-child(2) { animation-delay: 0.05s; }
+.dashboard > *:nth-child(3) { animation-delay: 0.1s; }
+.dashboard > *:nth-child(4) { animation-delay: 0.15s; }
+.dashboard > *:nth-child(5) { animation-delay: 0.2s; }
+.dashboard > *:nth-child(n + 6) { animation-delay: 0.25s; }
+
+.dashboard .stats-grid .stat-card {
+  animation: dashboard-rise 0.45s ease backwards;
+}
+
+.dashboard .stats-grid .stat-card:nth-child(2) { animation-delay: 0.1s; }
+.dashboard .stats-grid .stat-card:nth-child(3) { animation-delay: 0.16s; }
+.dashboard .stats-grid .stat-card:nth-child(4) { animation-delay: 0.22s; }
+
+@media (max-width: 768px) {
+  .dashboard {
+    --dash-radius: 16px;
+    gap: 0.95rem;
+  }
+
+  .dashboard-hero {
+    padding: 1.05rem;
+  }
+
+  .chart-section,
+  .activity-card,
+  .cash-inflow-card {
+    padding: 1.05rem;
+  }
+
+  .dashboard .stat-value {
+    font-size: 1.3rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard > *,
+  .dashboard .stats-grid .stat-card {
+    animation: none;
+  }
+
+  .dashboard .stat-card,
+  .hero-action {
+    transition: none;
+  }
+
+  .dashboard .stat-card:hover,
+  .hero-action:hover {
+    transform: none;
+  }
+}
