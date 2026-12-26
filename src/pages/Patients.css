@@ -683,3 +683,99 @@
     flex-direction: column;
   }
 }
+
+/* ---- Clean white look (soft cards, gentle motion; brand colour unchanged) ---- */
+.patients-page {
+  --pat-radius: 18px;
+  --pat-shadow: 0 1px 2px rgba(16, 40, 34, 0.04), 0 8px 24px rgba(16, 40, 34, 0.06);
+  --pat-shadow-hover: 0 2px 4px rgba(16, 40, 34, 0.05), 0 14px 32px rgba(16, 40, 34, 0.1);
+}
+
+.patients-page .patients-grid,
+.patients-page .patients-pagination {
+  animation: patients-rise 0.45s ease both;
+}
+
+.patients-page .patients-pagination {
+  animation-delay: 0.08s;
+}
+
+@keyframes patients-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.patients-page .patient-card {
+  border: 1px solid rgba(16, 40, 34, 0.05);
+  border-radius: var(--pat-radius);
+  box-shadow: var(--pat-shadow);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.patients-page .patient-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--pat-shadow-hover);
+}
+
+.patients-page .patient-avatar {
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.patients-page .patient-stats {
+  background: #f7faf9;
+  border-radius: 14px;
+}
+
+.patients-page .patients-pagination {
+  border-radius: var(--pat-radius);
+  box-shadow: var(--pat-shadow);
+  border-color: rgba(16, 40, 34, 0.05);
+}
+
+.patients-page .btn {
+  border-radius: 12px;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.patients-page .btn-primary {
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.patients-page .btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--primary) 36%, transparent);
+}
+
+.patients-page .modal-content {
+  border-radius: 20px;
+}
+
+@media (max-width: 768px) {
+  .patients-page {
+    --pat-radius: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .patients-page .patients-grid,
+  .patients-page .patients-pagination {
+    animation: none;
+  }
+
+  .patients-page .patient-card,
+  .patients-page .btn {
+    transition: none;
+  }
+
+  .patients-page .patient-card:hover,
+  .patients-page .btn-primary:hover:not(:disabled) {
+    transform: none;
+  }
+}
