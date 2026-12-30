@@ -7738,6 +7738,108 @@ describe('NHIS claim status routing', () => {
     expect(medicineTable.insert).not.toHaveBeenCalled()
   })
 
+  describe('saving claim medicines safely', () => {
+    const oldMedicineRows = [{ id: 'old-1', claim_id: 'claim-1', medicine_name: 'Old medicine', total_amount: 5 }]
+    const saveArgs = () => ([
+      'claim-1',
+      {
+        ...baseClaim,
+        cccNo: '81416',
+      },
+      [{ ...baseMedicine, totalAmount: 10, medicineAccessLevel: 'Prescription', requiredPharmacyLevel: 'P1' }],
+      {
+        allowIncompleteReview: true,
+        providerClassLevel: 'D',
+        pharmacyLevel: 'P1',
+        nhisDrugCatalog: [{ id: 'drug-1', code: 'NH001', medicine_access_level: 'Prescription', required_pharmacy_level: 'P1' }],
+      },
+    ])
+
+    const setupTables = ({ insertResults, restoreHeaderFails = false }) => {
+      const updatePayloads = []
+      const duplicateQuery = {
+        eq: vi.fn(() => duplicateQuery),
+        neq: vi.fn(() => duplicateQuery),
+        limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+      }
+      const existingClaimQuery = {
+        eq: vi.fn(() => existingClaimQuery),
+        single: vi.fn().mockResolvedValue({
+          data: {
+            id: 'claim-1', claim_number: 'NHIS-000001', status: 'served', total_amount: 5, notes: 'before',
+            // The real table has these columns; their presence tells the save the schema is complete.
+            ...Object.fromEntries([
+              'prescription_file_url', 'prescription_file_path', 'prescription_file_name', 'prescription_file_type',
+              'prescription_file_size', 'prescription_document_type', 'prescription_verified', 'prescription_verified_by',
+              'prescription_verified_at', 'claimit_attachment_file_name', 'claimit_attachment_file_type',
+              'claimit_attachment_mime_type', 'claimit_attachment_base64',
+            ].map((column) => [column, null])),
+          },
+          error: null,
+        }),
+      }
+      let updateCalls = 0
+      const claimTable = {
+        select: vi.fn((columns = '') => (String(columns).trim() === '*' ? existingClaimQuery : duplicateQuery)),
+        update: vi.fn((payload) => {
+          updatePayloads.push(payload)
+          updateCalls += 1
+          const isRestore = updateCalls > 1
+          const query = {
+            eq: vi.fn(() => query),
+            select: vi.fn(() => query),
+            single: vi.fn().mockResolvedValue({ data: { id: 'claim-1', claim_number: 'NHIS-000001' }, error: null }),
+            then: (resolve) => resolve({ error: isRestore && restoreHeaderFails ? { message: 'restore failed' } : null }),
+          }
+          return query
+        }),
+      }
+      const insert = vi.fn()
+      insertResults.forEach((result) => insert.mockResolvedValueOnce(result))
+      insert.mockResolvedValue({ error: null })
+      const medicineTable = {
+        select: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ data: oldMedicineRows, error: null }) })),
+        delete: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) })),
+        insert,
+      }
+      const servicesTable = {
+        select: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ data: [], error: null }) })),
+        delete: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) })),
+        insert: vi.fn().mockResolvedValue({ error: null }),
+      }
+      supabase.from.mockImplementation((table) => {
+        if (table === 'nhis_claims') return claimTable
+        if (table === 'nhis_claim_medicines') return medicineTable
+        if (table === 'nhis_claim_services') return servicesTable
+        return { update: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) })) }
+      })
+      return { claimTable, medicineTable, updatePayloads }
+    }
+
+    it('saves new medicines once and does not restore anything when the save works', async () => {
+      const { claimTable, medicineTable } = setupTables({ insertResults: [{ error: null }] })
+      await expect(updateNhisClaim(...saveArgs())).resolves.toMatchObject({ id: 'claim-1' })
+      expect(medicineTable.insert).toHaveBeenCalledTimes(1)
+      expect(claimTable.update).toHaveBeenCalledTimes(1)
+    })
+
+    it('puts the old medicines and claim details back when adding the new medicines fails', async () => {
+      const { claimTable, medicineTable, updatePayloads } = setupTables({
+        insertResults: [{ error: { message: 'database went away' } }],
+      })
+      await expect(updateNhisClaim(...saveArgs())).rejects.toThrow(/database went away.*left exactly as it was/)
+      expect(medicineTable.insert).toHaveBeenCalledTimes(2)
+      expect(medicineTable.insert.mock.calls[1][0]).toEqual(oldMedicineRows)
+      expect(claimTable.update).toHaveBeenCalledTimes(2)
+      expect(updatePayloads[1]).toMatchObject({ total_amount: 5, notes: 'before' })
+    })
+
+    it('says so plainly when the old claim could not be fully put back', async () => {
+      setupTables({ insertResults: [{ error: { message: 'database went away' } }], restoreHeaderFails: true })
+      await expect(updateNhisClaim(...saveArgs())).rejects.toThrow(/could not be fully put back/)
+    })
+  })
+
   it('uses the local/cloud write router before marking a local-sync claim submitted', async () => {
     shouldUseBranchServer.mockReturnValueOnce(true)
     updateBranchRecord.mockResolvedValue({ id: 'claim-1', status: 'submitted' })
