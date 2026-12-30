@@ -7304,6 +7304,29 @@ describe('NHIS local and cloud claim reads', () => {
     ])
   })
 
+  it('uses the newer cloud correction when the branch copy is synced but older', () => {
+    const cloud = { id: 'c1', notes: 'corrected in cloud', updated_at: '2026-12-29T10:00:00Z', created_at: '2026-12-01T08:00:00Z' }
+    const local = { id: 'c1', notes: 'old', sync_status: 'synced', updated_at: '2026-12-20T10:00:00Z', created_at: '2026-12-01T08:00:00Z' }
+    expect(mergeNhisClaimRows([cloud], [local])).toEqual([cloud])
+  })
+
+  it('keeps an unsynced branch correction even when the cloud copy has a newer time', () => {
+    const cloud = { id: 'c1', notes: 'cloud', updated_at: '2026-12-29T10:00:00Z', created_at: '2026-12-01T08:00:00Z' }
+    for (const sync_status of ['pending', 'failed', undefined]) {
+      const local = { id: 'c1', notes: 'local fix', sync_status, updated_at: '2026-12-20T10:00:00Z', created_at: '2026-12-01T08:00:00Z' }
+      expect(mergeNhisClaimRows([cloud], [local])).toEqual([local])
+    }
+  })
+
+  it('keeps the synced branch copy when it is as new as, or newer than, the cloud copy, or times are missing', () => {
+    const base = { id: 'c1', created_at: '2026-12-01T08:00:00Z' }
+    const same = { ...base, notes: 'local', sync_status: 'synced', updated_at: '2026-12-20T10:00:00Z' }
+    expect(mergeNhisClaimRows([{ ...base, notes: 'cloud', updated_at: '2026-12-20T10:00:00Z' }], [same])).toEqual([same])
+    expect(mergeNhisClaimRows([{ ...base, notes: 'cloud', updated_at: '2026-12-19T10:00:00Z' }], [same])).toEqual([same])
+    const noTime = { ...base, notes: 'local', sync_status: 'synced' }
+    expect(mergeNhisClaimRows([{ ...base, notes: 'cloud', updated_at: '2026-12-29T10:00:00Z' }], [noTime])).toEqual([noTime])
+  })
+
   it('keeps cloud history visible when the online local cache contains only one claim', async () => {
     const localRows = [
       { id: 'local-claim', status: 'served', created_at: '2026-06-12T08:00:00Z' },
