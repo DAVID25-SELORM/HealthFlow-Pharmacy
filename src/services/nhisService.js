@@ -5951,6 +5951,18 @@ const getNhisClaimSortTimestamp = (claim = {}) => {
   return Number.isFinite(timestamp) ? timestamp : 0
 }
 
+const getNhisClaimUpdatedTimestamp = (claim = {}) => {
+  const timestamp = Date.parse(claim.updated_at || claim.updatedAt || '')
+  return Number.isFinite(timestamp) ? timestamp : null
+}
+
+const isStaleSyncedLocalNhisClaim = (localClaim = {}, cloudClaim = {}) => {
+  if (normalizeText(localClaim.sync_status).toLowerCase() !== 'synced') return false
+  const localTime = getNhisClaimUpdatedTimestamp(localClaim)
+  const cloudTime = getNhisClaimUpdatedTimestamp(cloudClaim)
+  return localTime !== null && cloudTime !== null && cloudTime > localTime
+}
+
 export const mergeNhisClaimRows = (cloudRows = [], localRows = [], { ascending = false } = {}) => {
   const merged = new Map()
 
@@ -5958,7 +5970,13 @@ export const mergeNhisClaimRows = (cloudRows = [], localRows = [], { ascending =
     merged.set(getNhisClaimMergeKey(claim, index), claim)
   })
   ;(localRows || []).forEach((claim, index) => {
-    merged.set(getNhisClaimMergeKey(claim, index), claim)
+    const key = getNhisClaimMergeKey(claim, index)
+    const cloudClaim = merged.get(key)
+    // The branch copy wins, because it may hold a correction that has not synced yet.
+    // The only exception: the branch copy is already marked as synced and the cloud copy
+    // is strictly newer, so it is a stale copy and must not replace a newer correction.
+    if (cloudClaim && isStaleSyncedLocalNhisClaim(claim, cloudClaim)) return
+    merged.set(key, claim)
   })
 
   return Array.from(merged.values()).sort((left, right) => {
