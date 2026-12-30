@@ -1002,6 +1002,40 @@ describe('assessNhisClaimReadiness', () => {
     )
   })
 
+  describe('early oversupply warning', () => {
+    const readinessFor = (medicine, options = {}) => assessNhisClaimReadiness(
+      { ...baseClaim, organizationType: 'hospital', diagnosis: 'Fever' },
+      [{ ...baseMedicine, description: 'Paracetamol Tablet', category: 'A', unit: 'tablet', dose: '1 tablet', frequency: 'TDS', duration: '5 days', ...medicine }],
+      { requireMedicineDirections: true, providerClassLevel: 'D', ...options }
+    )
+    const oversupplyWarning = (readiness) => readiness.warnings.find((w) => /more than the dose, frequency and duration need/.test(w))
+
+    it('warns, without blocking, when tablets exceed the dose need by a clear margin', () => {
+      const readiness = readinessFor({ dispensedQty: 24 })
+      expect(oversupplyWarning(readiness)).toContain('dispensed quantity 24 is more than the dose, frequency and duration need (15)')
+      expect(readiness.blockers.some((b) => /dispensed quantity 24/.test(b))).toBe(false)
+    })
+
+    it('does not warn for the exact need, a small rounding excess, or a quantity just under the margin', () => {
+      expect(oversupplyWarning(readinessFor({ dispensedQty: 15 }))).toBeUndefined()
+      expect(oversupplyWarning(readinessFor({ dispensedQty: 18 }))).toBeUndefined()
+      expect(oversupplyWarning(readinessFor({ dispensedQty: 18, frequency: 'TDS', duration: '5 days' }))).toBeUndefined()
+    })
+
+    it('does not warn for liquids, creams or injections dispensed by pack', () => {
+      expect(oversupplyWarning(readinessFor({ dispensedQty: 24, unit: 'bottle' }))).toBeUndefined()
+      expect(oversupplyWarning(readinessFor({ dispensedQty: 24, unit: 'tube' }))).toBeUndefined()
+    })
+
+    it('keeps the existing block for quantities more than three times the need', () => {
+      const readiness = readinessFor({ dispensedQty: 90 })
+      expect(readiness.blockers).toContain(
+        'High: Medicine 1: dispensed quantity 90 is far above the dose/frequency/duration estimate (15). Correct the quantity or directions.'
+      )
+      expect(oversupplyWarning(readiness)).toBeUndefined()
+    })
+  })
+
   it('adds investigation and chronic disease documentation warnings for final hospital scrubbing', () => {
     const malaria = assessNhisClaimReadiness(
       { ...baseClaim, organizationType: 'hospital', diagnosis: 'Malaria' },
