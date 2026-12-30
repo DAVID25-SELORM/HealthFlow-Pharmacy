@@ -6098,6 +6098,55 @@ const insertNhisClaimMedicineRows = async (medicineRows = []) => {
   if (error) throw error
 }
 
+// Replacing a claim's medicine and service lines is several separate database calls. If a later
+// call fails, put back what was there before so the claim is never left without its medicines.
+const readNhisClaimLines = async (claimId) => {
+  const { data: medicines, error: medicinesError } = await supabase
+    .from('nhis_claim_medicines')
+    .select('*')
+    .eq('claim_id', claimId)
+  if (medicinesError) throw medicinesError
+
+  const { data: services, error: servicesError } = await supabase
+    .from('nhis_claim_services')
+    .select('*')
+    .eq('claim_id', claimId)
+  if (servicesError && !isMissingClaimServicesTable(servicesError)) throw servicesError
+
+  return { medicines: medicines || [], services: servicesError ? [] : (services || []) }
+}
+
+const replaceNhisClaimLines = async (claimId, medicineRows, serviceRows) => {
+  const { error: deleteError } = await supabase
+    .from('nhis_claim_medicines')
+    .delete()
+    .eq('claim_id', claimId)
+  if (deleteError) throw deleteError
+
+  await insertNhisClaimMedicineRows(medicineRows.map((row) => ({ ...row, claim_id: claimId })))
+
+  const { error: deleteServicesError } = await supabase
+    .from('nhis_claim_services')
+    .delete()
+    .eq('claim_id', claimId)
+  if (deleteServicesError && !isMissingClaimServicesTable(deleteServicesError)) throw deleteServicesError
+
+  await insertNhisClaimServiceRows(serviceRows)
+}
+
+// Returns true when the claim was put back exactly as it was before the failed save.
+const restoreNhisClaimAfterFailedSave = async (claimId, previousLines, previousClaimFields) => {
+  try {
+    await replaceNhisClaimLines(claimId, previousLines.medicines, previousLines.services)
+    const { error } = await supabase.from('nhis_claims').update(previousClaimFields).eq('id', claimId)
+    if (error) throw error
+    return true
+  } catch (restoreError) {
+    console.error('[NHIS] Could not put the claim back after a failed save.', restoreError)
+    return false
+  }
+}
+
 export const getAllNhisClaims = async (filters = {}) => {
   if (shouldUseBranchServer()) {
     if (getConnectivityState().internetAvailable === false) {
@@ -7140,6 +7189,14 @@ export const updateNhisClaim = async (id, claimData, medicines, options = {}) =>
     }
   }
 
+  // Remember what is saved now, so a failure part-way through cannot leave the claim without its medicines.
+  const previousLines = await readNhisClaimLines(id)
+  const previousClaimFields = Object.fromEntries(
+    Object.keys(schemaCompatiblePayload)
+      .filter((key) => Object.hasOwn(existingClaim, key))
+      .map((key) => [key, existingClaim[key]])
+  )
+
   const { data: claim, error: claimError } = await updateNhisClaimWithSchemaFallback(
     id,
     schemaCompatiblePayload,
@@ -7148,23 +7205,16 @@ export const updateNhisClaim = async (id, claimData, medicines, options = {}) =>
 
   if (claimError) throw claimError
 
-  const { error: deleteError } = await supabase
-    .from('nhis_claim_medicines')
-    .delete()
-    .eq('claim_id', id)
-
-  if (deleteError) throw deleteError
-
-  await insertNhisClaimMedicineRows(medicineRows.map((row) => ({ ...row, claim_id: id })))
-
-  const { error: deleteServicesError } = await supabase
-    .from('nhis_claim_services')
-    .delete()
-    .eq('claim_id', id)
-
-  if (deleteServicesError && !isMissingClaimServicesTable(deleteServicesError)) throw deleteServicesError
-
-  await insertNhisClaimServiceRows(toNhisClaimServiceRows(id, tariffServices, claimData))
+  try {
+    await replaceNhisClaimLines(id, medicineRows, toNhisClaimServiceRows(id, tariffServices, claimData))
+  } catch (saveError) {
+    const restored = await restoreNhisClaimAfterFailedSave(id, previousLines, previousClaimFields)
+    const reason = normalizeText(saveError?.message) || 'A database error stopped the save.'
+    const message = restored
+      ? `${reason} The claim was left exactly as it was.`
+      : `${reason} The claim could not be fully put back. Open the claim, check its medicines, and tell support before exporting.`
+    throw Object.assign(new Error(message), { cause: saveError, code: saveError?.code })
+  }
 
   if (claimData.patientId && (claimData.memberNo || claimData.hin)) {
     const { error: patientUpdateError } = await supabase
