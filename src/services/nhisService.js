@@ -2505,6 +2505,13 @@ const getDrugDiagnosisIssues = (claimData = {}, medicines = [], strict = false) 
   return { blockers, warnings }
 }
 
+// Oversupply early warning (warning only, never blocks). Counted oral units only: liquids, creams,
+// inhalers and injections are dispensed by pack, so the dose estimate does not apply to them.
+const NHIS_OVERSUPPLY_WARNING_RATIO = 1.25
+const NHIS_OVERSUPPLY_WARNING_MIN_EXCESS = 3
+const isCountedOralUnit = (medicine = {}) =>
+  /\b(tablet|tab|capsule|cap)s?\b/.test(normalizeMatchText(medicine?.unit ?? medicine?.dosageForm ?? ''))
+
 const getQuantityCostIssues = (claimData = {}, medicines = [], strict = false) => {
   const blockers = []
   const warnings = []
@@ -2532,6 +2539,12 @@ const getQuantityCostIssues = (claimData = {}, medicines = [], strict = false) =
         const message = `${label}: dispensed quantity ${quantity} is far above the dose/frequency/duration estimate (${expected}). Correct the quantity or directions.`
         if (strict) addUnique(blockers, `High: ${message}`)
         else addUnique(warnings, message)
+      } else if (isCountedOralUnit(medicine) && expected > 0 &&
+        quantity > expected * NHIS_OVERSUPPLY_WARNING_RATIO &&
+        quantity - expected >= NHIS_OVERSUPPLY_WARNING_MIN_EXCESS) {
+        // NHIA vetting cuts "oversupply" claims well below the 3x block above, so warn earlier.
+        // Warning only: a pack that cannot be split may legitimately exceed the exact need.
+        addUnique(warnings, `${label}: dispensed quantity ${quantity} is more than the dose, frequency and duration need (${expected}). NHIA vetting often reduces this as oversupply. Lower the quantity or correct the directions.`)
       }
     }
 
