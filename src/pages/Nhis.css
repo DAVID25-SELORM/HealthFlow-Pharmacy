@@ -3978,3 +3978,123 @@
   margin-top: 8px;
   max-width: 320px;
 }
+
+/* ---- Clean white look (soft cards, gentle motion; brand colour unchanged) ---- */
+.nhis-page {
+  --nhis-radius: 18px;
+  --nhis-shadow: 0 1px 2px rgba(16, 40, 34, 0.04), 0 8px 24px rgba(16, 40, 34, 0.06);
+  --nhis-shadow-hover: 0 2px 4px rgba(16, 40, 34, 0.05), 0 14px 32px rgba(16, 40, 34, 0.1);
+}
+
+.nhis-page .nhis-stats,
+.nhis-page .nhis-table-wrap,
+.nhis-page .nhis-pagination {
+  animation: nhis-rise 0.45s ease both;
+}
+
+.nhis-page .nhis-table-wrap {
+  animation-delay: 0.08s;
+}
+
+.nhis-page .nhis-pagination {
+  animation-delay: 0.12s;
+}
+
+@keyframes nhis-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nhis-page .stat-box {
+  border-radius: var(--nhis-radius);
+  box-shadow: var(--nhis-shadow);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.nhis-page .stat-box:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--nhis-shadow-hover);
+}
+
+.nhis-page .nhis-table-wrap {
+  border-radius: var(--nhis-radius);
+  box-shadow: var(--nhis-shadow);
+  border-color: rgba(16, 40, 34, 0.05);
+}
+
+.nhis-page .nhis-table th {
+  background: #f7faf9;
+}
+
+.nhis-page .nhis-table tbody tr {
+  transition: background 0.15s ease;
+}
+
+.nhis-page .nhis-table tbody tr:hover {
+  background: #f3f9f7;
+}
+
+.nhis-page .nhis-tabs {
+  border-radius: 14px;
+  border-color: rgba(16, 40, 34, 0.05);
+  box-shadow: var(--nhis-shadow);
+}
+
+.nhis-page .nhis-tabs .tab-btn {
+  border-radius: 10px;
+}
+
+.nhis-page .nhis-tabs .tab-btn.active {
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+
+.nhis-page .btn {
+  border-radius: 12px;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.nhis-page .btn-primary {
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.nhis-page .btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--primary) 36%, transparent);
+}
+
+.nhis-page .modal-content {
+  border-radius: 20px;
+}
+
+@media (max-width: 768px) {
+  .nhis-page {
+    --nhis-radius: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nhis-page .nhis-stats,
+  .nhis-page .nhis-table-wrap,
+  .nhis-page .nhis-pagination {
+    animation: none;
+  }
+
+  .nhis-page .stat-box,
+  .nhis-page .btn,
+  .nhis-page .nhis-table tbody tr {
+    transition: none;
+  }
+
+  .nhis-page .stat-box:hover,
+  .nhis-page .btn-primary:hover:not(:disabled) {
+    transform: none;
+  }
+}
