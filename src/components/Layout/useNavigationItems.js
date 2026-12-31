@@ -26,6 +26,7 @@ import {
   ReceiptText,
   Landmark,
   PartyPopper,
+  FileUp,
 } from 'lucide-react'
 import { isServedByOfflineServer } from '../../services/branchServerApi'
 import { useAuth } from '../../context/AuthContext'
@@ -134,6 +135,7 @@ export const useNavigationItems = () => {
     { path: '/sales', icon: ShoppingCart, label: 'Sales (POS)', group: 'daily', roles: SALES_ROLES, allow: canProcessSales },
     { path: '/patients', icon: Users, label: 'Patients', group: 'daily', roles: PATIENT_ROLES, allow: canManagePatients, featureAllowed: !isChemicalShop },
     { path: '/nhis', icon: HeartPulse, label: 'NHIS', group: 'claims', roles: NHIS_ROLES, featureAllowed: !isChemicalShop && canUseNhis },
+    { path: '/nhis-scan-attach', icon: FileUp, label: 'Attach Scans', group: 'claims', roles: ['admin', 'claims_officer'], featureAllowed: !isChemicalShop && canUseNhis },
     { path: '/claims', icon: ClipboardList, label: 'Claims', group: 'claims', roles: CLAIMS_ROLES, allow: canManageClaims, featureAllowed: canUseClaims },
     { path: '/insurance-billing', icon: ReceiptText, label: 'Insurance Billing', group: 'claims', roles: CLAIMS_ROLES, allow: canManageClaims, featureAllowed: !isChemicalShop && canUseClaims },
     { path: '/insurers', icon: Landmark, label: 'Insurers', group: 'claims', roles: CLAIMS_ROLES, allow: canManageClaims, featureAllowed: !isChemicalShop && canUseClaims },

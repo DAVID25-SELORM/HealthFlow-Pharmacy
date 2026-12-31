@@ -52,6 +52,7 @@ const Support = lazy(() => loadRouteModule('/support'))
 const Purchases = lazy(() => loadRouteModule('/purchases'))
 const ReorderCentre = lazy(() => loadRouteModule('/reorder'))
 const Nhis = lazy(() => loadRouteModule('/nhis'))
+const NhisScanAttach = lazy(() => loadRouteModule('/nhis-scan-attach'))
 const EPharmacy = lazy(() => loadRouteModule('/e-pharmacy'))
 const PatientCare = lazy(() => loadRouteModule('/patient-care'))
 const CustomerEPharmacy = lazy(() => import('./pages/CustomerEPharmacy'))
@@ -244,6 +245,14 @@ function App() {
               element={
                 <RoleRoute allowedRoles={['super_admin']}>
                   <TenantAdmin />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="nhis-scan-attach"
+              element={
+                <RoleRoute allowedRoles={['admin', 'claims_officer']}>
+                  <NhisScanAttach />
                 </RoleRoute>
               }
             />
