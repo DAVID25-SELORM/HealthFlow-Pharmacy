@@ -278,7 +278,7 @@ const NhisScanAttach = () => {
                       onChange={(event) => { setCcc(event.target.value); setMatches(null); setSelectedId(''); setChecked(false) }}
                       placeholder="e.g. 45756"
                     />
-                    <button type="submit" className="btn" disabled={busy}>Find claim</button>
+                    <button type="submit" className="btn btn-primary" disabled={busy}>Find claim</button>
                   </div>
                 </form>
 
