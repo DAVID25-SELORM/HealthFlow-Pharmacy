@@ -1,5 +1,8 @@
 .scan-attach { display: grid; gap: 16px; }
 .scan-attach-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; display: grid; gap: 12px; align-content: start; }
+.scan-attach-done { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #a7f3d0; border-radius: 8px; background: #ecfdf5; color: #065f46; font-size: 0.9rem; line-height: 1.5; }
+.scan-attach-done p, .scan-attach-done ul { margin: 0; }
+.scan-attach-done ul { padding-left: 18px; }
 .scan-attach-muted { margin: 0; color: #6b7280; font-size: 0.9rem; line-height: 1.5; }
 .scan-attach-alert, .scan-attach-notice { padding: 10px 12px; border-radius: 8px; font-size: 0.95rem; }
 .scan-attach-alert { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }

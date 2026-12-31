@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => {
     select: vi.fn(() => query),
     eq: vi.fn((...args) => { calls.filters.push(['eq', ...args]); return query }),
     is: vi.fn((...args) => { calls.filters.push(['is', ...args]); return query }),
+    or: vi.fn((...args) => { calls.filters.push(['or', ...args]); return query }),
     order: vi.fn(() => query),
     limit: vi.fn(async () => ({ data: state.rows, error: state.queryError })),
   }
@@ -31,6 +32,7 @@ vi.mock('../lib/supabase', () => ({
 import {
   attachScanToClaim,
   describeAttachError,
+  findClaimsWithAttachmentByCcc,
   findClaimsWithoutAttachmentByCcc,
   getScanFileProblem,
   normalizeCcc,
@@ -78,6 +80,17 @@ describe('nhisScanAttachService', () => {
       ['is', 'claimit_attachment_base64', null],
     ])
     expect(await findClaimsWithoutAttachmentByCcc('')).toEqual([])
+  })
+
+  it('finds claims with this CCC that already carry an attachment, to explain an empty result', async () => {
+    mocks.state.rows = [{ id: 'a', status: 'served' }, { id: 'b', status: 'cancelled' }]
+    const rows = await findClaimsWithAttachmentByCcc('45756')
+    expect(rows.map((row) => row.id)).toEqual(['a'])
+    expect(mocks.calls.filters).toEqual([
+      ['eq', 'ccc_no', '45756'],
+      ['or', 'prescription_file_url.not.is.null,prescription_file_path.not.is.null,claimit_attachment_base64.not.is.null'],
+    ])
+    expect(await findClaimsWithAttachmentByCcc('')).toEqual([])
   })
 
   it('uploads under organization/month/claim and saves with the narrow action, without a base64 copy', async () => {

@@ -7,6 +7,7 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => auth.value }))
 const service = vi.hoisted(() => ({
   attachScanToClaim: vi.fn(async () => ({})),
   findClaimsWithoutAttachmentByCcc: vi.fn(async () => []),
+  findClaimsWithAttachmentByCcc: vi.fn(async () => []),
 }))
 vi.mock('../services/nhisScanAttachService', async () => {
   const actual = await vi.importActual('../services/nhisScanAttachService')
@@ -111,6 +112,32 @@ describe('NhisScanAttach', () => {
     expect(await screen.findByText(/This session: 0 attached, 1 skipped/)).toBeInTheDocument()
     expect(screen.getByText(/NOV_0001.pdf — skipped \(No claim found for this CCC\)/)).toBeInTheDocument()
     expect(service.attachScanToClaim).not.toHaveBeenCalled()
+  })
+
+  it('says "Already done" when the CCC belongs to a claim that already has a prescription, and records that reason', async () => {
+    service.findClaimsWithoutAttachmentByCcc.mockResolvedValue([])
+    service.findClaimsWithAttachmentByCcc.mockResolvedValueOnce([
+      { id: 'done-1', claim_number: 'NHIS-900777', surname: 'TESTER', other_names: 'ANNA', service_date_from: '2026-11-05' },
+    ])
+    render(<NhisScanAttach />)
+    choose(makeFile('NOV_0002.pdf'))
+    fireEvent.change(await screen.findByLabelText(/CCC written on the scan/i), { target: { value: '22222' } })
+    fireEvent.click(screen.getByRole('button', { name: /find claim/i }))
+    expect(await screen.findByText(/already has a prescription attached/i)).toBeInTheDocument()
+    expect(screen.getByText(/NHIS-900777 · TESTER ANNA · Visit/)).toBeInTheDocument()
+    expect(screen.queryByText(/No claim without an attachment has this CCC/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /skip this scan/i }))
+    expect(await screen.findByText(/NOV_0002.pdf — skipped \(Claim already has a prescription\)/)).toBeInTheDocument()
+  })
+
+  it('still shows the plain "no claim" message if the already-done lookup fails', async () => {
+    service.findClaimsWithoutAttachmentByCcc.mockResolvedValue([])
+    service.findClaimsWithAttachmentByCcc.mockRejectedValueOnce(new Error('network'))
+    render(<NhisScanAttach />)
+    choose(makeFile('NOV_0003.pdf'))
+    fireEvent.change(await screen.findByLabelText(/CCC written on the scan/i), { target: { value: '33333' } })
+    fireEvent.click(screen.getByRole('button', { name: /find claim/i }))
+    expect(await screen.findByText(/No claim without an attachment has this CCC/)).toBeInTheDocument()
   })
 
   it('shows a refusal in plain words and keeps the scan in place', async () => {

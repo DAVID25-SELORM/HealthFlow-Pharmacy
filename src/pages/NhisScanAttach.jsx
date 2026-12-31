@@ -6,6 +6,7 @@ import { canPrivilegedCorrectNhisClaim } from '../utils/nhisPrivilegedCorrection
 import {
   attachScanToClaim,
   describeAttachError,
+  findClaimsWithAttachmentByCcc,
   findClaimsWithoutAttachmentByCcc,
   getClaimDisplayName,
   getScanFileProblem,
@@ -51,6 +52,7 @@ const NhisScanAttach = () => {
   const [skippedNames, setSkippedNames] = useState(() => new Set())
   const [ccc, setCcc] = useState('')
   const [matches, setMatches] = useState(null)
+  const [alreadyAttached, setAlreadyAttached] = useState([])
   const [selectedId, setSelectedId] = useState('')
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -132,6 +134,11 @@ const NhisScanAttach = () => {
     setBusy(true); setError(''); setNotice('')
     try {
       const rows = await findClaimsWithoutAttachmentByCcc(code)
+      let done = []
+      if (rows.length === 0) {
+        try { done = await findClaimsWithAttachmentByCcc(code) } catch { done = [] } // only explains the empty result
+      }
+      setAlreadyAttached(done)
       setMatches(rows)
       setChecked(false)
       setSelectedId(rows.length === 1 ? rows[0].id : '')
@@ -282,7 +289,19 @@ const NhisScanAttach = () => {
                   </div>
                 </form>
 
-                {matches && matches.length === 0 && (
+                {matches && matches.length === 0 && alreadyAttached.length > 0 && (
+                  <div className="scan-attach-done" role="status">
+                    <p><strong>Already done.</strong> This CCC belongs to a claim that already has a prescription attached, so there is nothing left to do for this scan. Check that the patient is the same, then press Skip this scan.</p>
+                    <ul>
+                      {alreadyAttached.map((claim) => (
+                        <li key={claim.id || claim.claim_number}>
+                          {claim.claim_number} · {getClaimDisplayName(claim)} · Visit {showDate(claim.service_date_from)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {matches && matches.length === 0 && alreadyAttached.length === 0 && (
                   <p className="scan-attach-muted" role="status">
                     No claim without an attachment has this CCC. Check the digits, or skip this scan.
                   </p>
@@ -316,7 +335,7 @@ const NhisScanAttach = () => {
                   <button type="button" className="btn btn-primary" disabled={!selected || !checked || busy} onClick={handleAttach}>
                     {busy ? 'Working…' : 'Attach and go to next'}
                   </button>
-                  <button type="button" className="btn" disabled={busy} onClick={() => handleSkip(matches && matches.length === 0 ? 'No claim found for this CCC' : 'Skipped by user')}>
+                  <button type="button" className="btn" disabled={busy} onClick={() => handleSkip(matches && matches.length === 0 ? (alreadyAttached.length > 0 ? 'Claim already has a prescription' : 'No claim found for this CCC') : 'Skipped by user')}>
                     <SkipForward size={16} aria-hidden="true" /> Skip this scan
                   </button>
                 </div>
