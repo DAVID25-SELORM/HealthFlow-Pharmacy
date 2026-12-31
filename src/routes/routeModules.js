@@ -22,6 +22,7 @@ export const routeModuleLoaders = {
   '/purchases': () => import('../pages/Purchases'),
   '/reorder': () => import('../pages/ReorderCentre'),
   '/nhis': () => import('../pages/Nhis'),
+  '/nhis-scan-attach': () => import('../pages/NhisScanAttach'),
   '/e-pharmacy': () => import('../pages/EPharmacy'),
   '/patient-care': () => import('../pages/PatientCare'),
   '/recycle-bin': () => import('../pages/RecycleBin'),
