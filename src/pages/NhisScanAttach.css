@@ -11,7 +11,8 @@
 .scan-attach-work { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .scan-attach-preview-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .scan-attach-frame { height: 70vh; min-height: 360px; border: 1px solid #e5e7eb; border-radius: 10px; background: #f9fafb; overflow: hidden; display: grid; place-items: center; }
-.scan-attach-frame-inner { width: 100%; height: 100%; transform-origin: center; }
+.scan-attach-frame-inner { width: 100%; height: 100%; }
+.scan-attach-turns { display: flex; flex-wrap: wrap; gap: 8px; }
 .scan-attach-frame-inner iframe, .scan-attach-frame-inner img { width: 100%; height: 100%; border: 0; object-fit: contain; }
 .scan-attach-search { display: grid; gap: 6px; }
 .scan-attach-search label { font-weight: 600; }

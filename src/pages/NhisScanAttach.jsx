@@ -11,6 +11,7 @@ import {
   getScanFileProblem,
   normalizeCcc,
 } from '../services/nhisScanAttachService'
+import { applyTurns, getPdfPageCount, hasTurns, isPdfFile, normalizeTurn } from '../utils/nhisScanRotation'
 import './NhisScanAttach.css'
 
 const DONE_KEY = 'hf-scan-attach-done'
@@ -56,7 +57,9 @@ const NhisScanAttach = () => {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [report, setReport] = useState([])
-  const [turn, setTurn] = useState(0)
+  const [turns, setTurns] = useState([])
+  const [turnedFile, setTurnedFile] = useState(null)
+  const [turnNote, setTurnNote] = useState('')
   const cccRef = useRef(null)
 
   useEffect(() => {
@@ -70,8 +73,36 @@ const NhisScanAttach = () => {
   const current = queue[0] || null
   const alreadyDoneCount = files.filter((file) => done.has(file.name)).length
 
-  const previewUrl = useMemo(() => (current ? URL.createObjectURL(current) : ''), [current])
+  // What is shown and attached: the scan with the pages turned so far (or the original).
+  const shownFile = turnedFile || current
+  const previewUrl = useMemo(() => (shownFile ? URL.createObjectURL(shownFile) : ''), [shownFile])
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl) }, [previewUrl])
+
+  // Read how many pages the scan has, so each page can be turned on its own.
+  useEffect(() => {
+    let cancelled = false
+    setTurns([]); setTurnedFile(null); setTurnNote('')
+    if (!current) return undefined
+    if (!isPdfFile(current)) { setTurns([0]); return undefined }
+    getPdfPageCount(current)
+      .then((count) => { if (!cancelled) setTurns(Array(count).fill(0)) })
+      .catch(() => { if (!cancelled) setTurnNote('This file\'s pages cannot be turned here. It will be attached as it is.') })
+    return () => { cancelled = true }
+  }, [current])
+
+  // Build the turned copy whenever a page is turned.
+  useEffect(() => {
+    let cancelled = false
+    if (!current || !hasTurns(turns)) { setTurnedFile(null); return undefined }
+    applyTurns(current, turns)
+      .then((file) => { if (!cancelled) { setTurnedFile(file); setTurnNote('') } })
+      .catch(() => { if (!cancelled) { setTurnedFile(null); setTurnNote('Turning failed for this file. It will be attached as it is.') } })
+    return () => { cancelled = true }
+  }, [current, turns])
+
+  const turnPage = (index) =>
+    setTurns((list) => list.map((value, i) => (i === index ? normalizeTurn(value + 90) : value)))
+  const turnAll = () => setTurns((list) => list.map((value) => normalizeTurn(value + 90)))
 
   const resetScanForm = useCallback(() => {
     setCcc('')
@@ -79,7 +110,6 @@ const NhisScanAttach = () => {
     setSelectedId('')
     setChecked(false)
     setError('')
-    setTurn(0)
     window.setTimeout(() => cccRef.current?.focus(), 0)
   }, [])
 
@@ -121,7 +151,7 @@ const NhisScanAttach = () => {
     if (!current || !claim || !checked || busy) return
     setBusy(true); setError('')
     try {
-      await attachScanToClaim({ file: current, claim, organizationId })
+      await attachScanToClaim({ file: shownFile, claim, organizationId })
       record(current, 'attached', claim)
       const next = new Set(done); next.add(current.name)
       setDone(next); writeDone(organizationId || 'none', next)
@@ -203,18 +233,31 @@ const NhisScanAttach = () => {
           <section className="scan-attach-card scan-attach-preview" aria-label="Scan preview">
             <div className="scan-attach-preview-head">
               <strong>{current.name}</strong>
-              <button type="button" className="btn btn-secondary" onClick={() => setTurn((value) => (value + 90) % 360)}>
-                <RotateCw size={16} aria-hidden="true" /> Turn view
-              </button>
+              {turns.length > 1 && (
+                <button type="button" className="btn btn-secondary" onClick={turnAll}>
+                  <RotateCw size={16} aria-hidden="true" /> Turn all pages
+                </button>
+              )}
             </div>
+            {turns.length > 0 && (
+              <div className="scan-attach-turns" role="group" aria-label="Turn pages">
+                {turns.map((value, index) => (
+                  <button key={index} type="button" className="btn btn-secondary" onClick={() => turnPage(index)}>
+                    <RotateCw size={16} aria-hidden="true" /> {turns.length > 1 ? `Turn page ${index + 1}` : 'Turn'}
+                    {value ? ` (${value}°)` : ''}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="scan-attach-frame">
-              <div className="scan-attach-frame-inner" style={{ transform: `rotate(${turn}deg)${turn % 180 ? ' scale(0.72)' : ''}` }}>
-                {current.type?.startsWith('image/')
+              <div className="scan-attach-frame-inner">
+                {shownFile.type?.startsWith('image/')
                   ? <img src={previewUrl} alt={`Scan ${current.name}`} />
                   : <iframe title={`Scan ${current.name}`} src={previewUrl} />}
               </div>
             </div>
-            <p className="scan-attach-muted">Turning the view only helps you read the scan. The saved file is not changed.</p>
+            {turnNote && <p className="scan-attach-muted" role="status">{turnNote}</p>}
+            <p className="scan-attach-muted">Each press turns a page a quarter turn to the right. The saved file is turned too, so reviewers see it the right way up.</p>
           </section>
 
           <section className="scan-attach-card" aria-label="Match the claim">
