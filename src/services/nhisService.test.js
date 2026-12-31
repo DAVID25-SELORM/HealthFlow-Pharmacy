@@ -408,6 +408,65 @@ describe('assessNhisClaimReadiness', () => {
     ]))
   })
 
+  describe('membership period at final export', () => {
+    const final = (claim) => assessNhisClaimReadiness(claim, [baseMedicine], { finalSubmission: true })
+    const serviceDate = '2026-07-10'
+
+    it('blocks export when the saved membership ended before the visit', () => {
+      const readiness = final({
+        ...baseClaim,
+        serviceDate,
+        nhiaEligibilityStartDate: '2025-01-01',
+        nhiaEligibilityEndDate: '2026-06-30',
+        nhiaMemberStatus: 'ACTIVE',
+      })
+      expect(readiness.blockers.some((issue) => issue.includes('NHIS membership ended on'))).toBe(true)
+    })
+
+    it('blocks export when the saved membership starts after the visit', () => {
+      const readiness = final({
+        ...baseClaim,
+        serviceDate,
+        nhiaEligibilityStartDate: '2027-01-01',
+        nhiaEligibilityEndDate: '2027-12-31',
+      })
+      expect(readiness.blockers.some((issue) => issue.includes('NHIS membership starts on'))).toBe(true)
+    })
+
+    it('lets a claim through when the saved membership covers the visit', () => {
+      const readiness = final({
+        ...baseClaim,
+        serviceDate,
+        nhiaEligibilityStartDate: '2025-01-01',
+        nhiaEligibilityEndDate: '2027-12-31',
+      })
+      expect(readiness.blockers.some((issue) => issue.includes('NHIS membership'))).toBe(false)
+      expect(readiness.warnings.some((issue) => issue.includes('No NHIA membership check'))).toBe(false)
+    })
+
+    it('warns, but does not block, when no membership check is saved', () => {
+      const readiness = final({
+        ...baseClaim,
+        serviceDate,
+        nhiaEligibilityStartDate: '',
+        nhiaEligibilityEndDate: '',
+        nhiaMemberStatus: '',
+      })
+      expect(readiness.blockers.some((issue) => issue.includes('NHIS membership'))).toBe(false)
+      expect(readiness.warnings.some((issue) => issue.includes('No NHIA membership check'))).toBe(true)
+    })
+
+    it('does not apply while a claim is only being drafted', () => {
+      const readiness = assessNhisClaimReadiness(
+        { ...baseClaim, serviceDate, nhiaEligibilityEndDate: '2026-06-30' },
+        [baseMedicine],
+        {}
+      )
+      expect(readiness.blockers.some((issue) => issue.includes('NHIS membership'))).toBe(false)
+      expect(readiness.warnings.some((issue) => issue.includes('No NHIA membership check'))).toBe(false)
+    })
+  })
+
   it('requires a scanned prescription attachment before final export', () => {
     const readiness = assessNhisClaimReadiness(
       {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getNhisMembershipDateWarning } from './nhisMembershipDates'
+import { getNhisMembershipDateProblem, getNhisMembershipDateWarning } from './nhisMembershipDates'
 
 const period = { startDate: '2025-07-13', endDate: '2026-07-12' }
 
@@ -30,5 +30,20 @@ describe('getNhisMembershipDateWarning', () => {
     expect(getNhisMembershipDateWarning({ visitDate: '2026-07-01' })).toBe('')
     expect(getNhisMembershipDateWarning({ ...period, visitDate: '' })).toBe('')
     expect(getNhisMembershipDateWarning({ endDate: 'Jul 2026', visitDate: '2026-08-01' })).toBe('')
+  })
+})
+
+describe('getNhisMembershipDateProblem', () => {
+  it('names the problem and visit date when the period does not cover the visit', () => {
+    expect(getNhisMembershipDateProblem({ endDate: '2026-06-30', visitDate: '2026-07-10' })).toEqual({
+      problem: 'ended on 30/06/2026, before',
+      visitLabel: '10/07/2026',
+    })
+  })
+
+  it('returns null when the period covers the visit or the dates are unusable', () => {
+    expect(getNhisMembershipDateProblem({ startDate: '2025-01-01', endDate: '2027-01-01', visitDate: '2026-07-10' })).toBeNull()
+    expect(getNhisMembershipDateProblem()).toBeNull()
+    expect(getNhisMembershipDateProblem({ endDate: 'Jul 2026', visitDate: '2026-08-01' })).toBeNull()
   })
 })
