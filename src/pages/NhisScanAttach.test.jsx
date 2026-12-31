@@ -13,6 +13,19 @@ vi.mock('../services/nhisScanAttachService', async () => {
   return { ...actual, ...service }
 })
 
+const rotation = vi.hoisted(() => ({
+  getPdfPageCount: vi.fn(async () => 2),
+  applyTurns: vi.fn(async (file, turns) => {
+    const turned = new File(['turned'], file.name, { type: file.type })
+    turned.turnsUsed = turns
+    return turned
+  }),
+}))
+vi.mock('../utils/nhisScanRotation', async () => {
+  const actual = await vi.importActual('../utils/nhisScanRotation')
+  return { ...actual, ...rotation }
+})
+
 import NhisScanAttach from './NhisScanAttach'
 
 // Invented placeholder data only: no real patient, member number or claim.
@@ -33,6 +46,8 @@ describe('NhisScanAttach', () => {
     window.localStorage.clear()
     auth.value = { role: 'admin', organization: { id: 'org-1' }, profile: {} }
     Object.values(service).forEach((fn) => fn.mockClear())
+    Object.values(rotation).forEach((fn) => fn.mockClear())
+    rotation.getPdfPageCount.mockResolvedValue(2)
     service.findClaimsWithoutAttachmentByCcc.mockResolvedValue([claimA])
     URL.createObjectURL = vi.fn(() => 'blob:scan')
     URL.revokeObjectURL = vi.fn()
@@ -117,6 +132,49 @@ describe('NhisScanAttach', () => {
     choose(makeFile('NOV_0001.pdf', 4 * 1024 * 1024))
     expect(await screen.findByRole('alert')).toHaveTextContent(/larger than 3 MB/)
     expect(screen.queryByLabelText(/CCC written on the scan/i)).toBeNull()
+  })
+
+
+  it('turns pages one at a time and attaches the turned file, not the original', async () => {
+    render(<NhisScanAttach />)
+    choose(makeFile('NOV_0001.pdf'))
+    fireEvent.click(await screen.findByRole('button', { name: /turn page 2/i }))
+    await waitFor(() => expect(rotation.applyTurns).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'NOV_0001.pdf' }), [0, 90]))
+    expect(await screen.findByRole('button', { name: /turn page 2 \(90°\)/i })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/CCC written on the scan/i), { target: { value: '12345' } })
+    fireEvent.click(screen.getByRole('button', { name: /find claim/i }))
+    await screen.findByText('NHIS-900001')
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: /attach and go to next/i }))
+    await waitFor(() => expect(service.attachScanToClaim).toHaveBeenCalledTimes(1))
+    const sent = service.attachScanToClaim.mock.calls[0][0].file
+    expect(sent.name).toBe('NOV_0001.pdf')
+    expect(sent.turnsUsed).toEqual([0, 90])
+  })
+
+  it('turns every page at once, and a fourth press brings a page back to upright', async () => {
+    render(<NhisScanAttach />)
+    choose(makeFile('NOV_0001.pdf'))
+    fireEvent.click(await screen.findByRole('button', { name: /turn all pages/i }))
+    await waitFor(() => expect(rotation.applyTurns).toHaveBeenLastCalledWith(expect.anything(), [90, 90]))
+    for (let i = 0; i < 3; i += 1) fireEvent.click(screen.getByRole('button', { name: /turn page 1/i }))
+    await waitFor(() => expect(rotation.applyTurns).toHaveBeenLastCalledWith(expect.anything(), [0, 90]))
+  })
+
+  it('attaches the original and says so when the pages cannot be read', async () => {
+    rotation.getPdfPageCount.mockRejectedValue(new Error('encrypted'))
+    render(<NhisScanAttach />)
+    choose(makeFile('NOV_0001.pdf'))
+    expect(await screen.findByText(/pages cannot be turned here/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /turn page/i })).toBeNull()
+    fireEvent.change(screen.getByLabelText(/CCC written on the scan/i), { target: { value: '12345' } })
+    fireEvent.click(screen.getByRole('button', { name: /find claim/i }))
+    await screen.findByText('NHIS-900001')
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: /attach and go to next/i }))
+    await waitFor(() => expect(service.attachScanToClaim).toHaveBeenCalledTimes(1))
+    expect(service.attachScanToClaim.mock.calls[0][0].file.turnsUsed).toBeUndefined()
   })
 
   it('remembers finished scans on this computer so a restart does not repeat them', async () => {
