@@ -60,6 +60,23 @@ export const findClaimsWithoutAttachmentByCcc = async (ccc, { limit = 20 } = {})
   return (data || []).filter((claim) => clean(claim.status).toLowerCase() !== 'cancelled')
 }
 
+// Claims with this CCC that already carry an attachment (any kind). Used only to explain an empty result:
+// it reads a few plain columns, never the attachment itself.
+export const findClaimsWithAttachmentByCcc = async (ccc, { limit = 5 } = {}) => {
+  const code = normalizeCcc(ccc)
+  if (!code) return []
+  if (!supabase) throw new Error('HealthFlow Cloud is not configured.')
+  const { data, error } = await supabase
+    .from('nhis_claims')
+    .select('id, claim_number, service_date_from, surname, other_names, status')
+    .eq('ccc_no', code)
+    .or('prescription_file_url.not.is.null,prescription_file_path.not.is.null,claimit_attachment_base64.not.is.null')
+    .order('service_date_from', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  return (data || []).filter((claim) => clean(claim.status).toLowerCase() !== 'cancelled')
+}
+
 export const describeAttachError = (error) => {
   const message = clean(error?.message)
   const code = clean(error?.code)
