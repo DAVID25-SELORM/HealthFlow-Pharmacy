@@ -1,4 +1,5 @@
 import { nhisDuplicateMemberKey, isVoidedNhisClaim } from '../utils/nhisCccDuplicate'
+import { getNhisMembershipDateProblem } from '../utils/nhisMembershipDates'
 import { assertNhisDurationForSavedState } from '../../local-branch-server/src/nhisDurationValidation.js'
 import { assertNhisCccForSavedState, assertNhisCccForProgress, getNhisCccTransitionIssue } from '../../local-branch-server/src/nhisCccValidation.js'
 import { buildNhisEarlyRefillReleaseSummary, splitNhisEarlyRefillAlerts } from '../utils/nhisEarlyRefillExportPolicy'
@@ -2974,6 +2975,22 @@ export const assessNhisClaimReadiness = (claimData, medicines = [], options = {}
     ? getNhisCcCodeExportIssue(cccNo)
     : getNhisCcCodeIssue(cccNo)
   if (cccNoIssue) blockers.push(cccNoIssue)
+  if (options.finalSubmission) {
+    const membershipStart = getClaimField(claimData, 'nhiaEligibilityStartDate', 'nhia_eligibility_start_date')
+    const membershipEnd = getClaimField(claimData, 'nhiaEligibilityEndDate', 'nhia_eligibility_end_date')
+    const membershipProblem = getNhisMembershipDateProblem({
+      startDate: membershipStart,
+      endDate: membershipEnd,
+      visitDate: getClaimField(claimData, 'serviceDate', 'service_date_from'),
+    })
+    if (membershipProblem) {
+      blockers.push(
+        `NHIS membership ${membershipProblem.problem} the visit date (${membershipProblem.visitLabel}). NHIA rejects this as an inactive member. Re-check the membership on the claim; if the member has renewed, the fresh dates clear this.`
+      )
+    } else if (!membershipStart && !membershipEnd && !getClaimField(claimData, 'nhiaMemberStatus', 'nhia_member_status')) {
+      warnings.push('No NHIA membership check is saved on this claim, so nothing confirms the member was active on the visit date. NHIA may reject it as an inactive member.')
+    }
+  }
   if (!diagnosis && isHospital) {
     blockers.push('Diagnosis is required for hospital NHIS claims.')
   } else if (isHospital && diagnoses.length > MAX_DIAGNOSES_PER_CLAIM) {

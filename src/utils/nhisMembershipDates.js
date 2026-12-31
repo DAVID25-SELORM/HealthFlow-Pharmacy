@@ -10,16 +10,24 @@ const toIsoDate = (value) => {
   return local ? `${local[3]}-${local[2]}-${local[1]}` : ''
 }
 
-// A warning when the membership period NHIA returned does not cover the visit date.
-// It warns only: the dates are as they were when looked up, and the member may have renewed since.
-export const getNhisMembershipDateWarning = ({ startDate, endDate, visitDate } = {}) => {
+// The part of the membership period that does not cover the visit date, or null when it does.
+// NHIA sends the dates when the member is looked up, so a member who renewed since needs a fresh lookup.
+export const getNhisMembershipDateProblem = ({ startDate, endDate, visitDate } = {}) => {
   const visit = toIsoDate(visitDate)
-  if (!visit) return ''
+  if (!visit) return null
   const start = toIsoDate(startDate)
   const end = toIsoDate(endDate)
   let problem = ''
   if (end && visit > end) problem = `ended on ${formatNhiaDisplayDate(end)}, before`
   else if (start && visit < start) problem = `starts on ${formatNhiaDisplayDate(start)}, after`
-  if (!problem) return ''
-  return `NHIS membership ${problem} this visit date (${formatNhiaDisplayDate(visit)}). NHIA may reject this claim as an inactive member. Check the membership before serving.`
+  if (!problem) return null
+  return { problem, visitLabel: formatNhiaDisplayDate(visit) }
+}
+
+// A warning when the membership period NHIA returned does not cover the visit date.
+// It warns only: the dates are as they were when looked up, and the member may have renewed since.
+export const getNhisMembershipDateWarning = (input = {}) => {
+  const found = getNhisMembershipDateProblem(input)
+  if (!found) return ''
+  return `NHIS membership ${found.problem} this visit date (${found.visitLabel}). NHIA may reject this claim as an inactive member. Check the membership before serving.`
 }
