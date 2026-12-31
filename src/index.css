@@ -172,7 +172,7 @@ button,
   justify-content: center;
   gap: 0.45rem;
   min-height: 42px;
-  border: 1px solid transparent;
+  border: 1px solid var(--gray-300);
   border-radius: var(--radius);
   padding: 0.62rem 0.95rem;
   background: white;
@@ -199,6 +199,17 @@ button,
 .btn-primary:hover:not(:disabled) {
   background: var(--primary-dark);
   border-color: var(--primary-dark);
+}
+
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #c0392b;
+  border-color: #c0392b;
 }
 
 .btn-outline,
