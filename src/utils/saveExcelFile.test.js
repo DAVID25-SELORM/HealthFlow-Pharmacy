@@ -62,6 +62,15 @@ describe('site security rule', () => {
     expect(directives['worker-src']).toEqual(["'self'", 'blob:'])
   })
 
+  it('lets the Attach Scans page show a scan from its own temporary link, and nothing from other sites', () => {
+    expect(directives['frame-src']).toEqual(["'self'", 'blob:'])
+    expect(directives['frame-ancestors']).toEqual(["'none'"])
+  })
+
+  it('still blocks plug-in content such as Flash or Java applets', () => {
+    expect(directives['object-src']).toEqual(["'none'"])
+  })
+
   it('still limits ordinary scripts to the site itself', () => {
     expect(directives['script-src']).toEqual(["'self'"])
     expect(directives['default-src']).toEqual(["'self'"])
