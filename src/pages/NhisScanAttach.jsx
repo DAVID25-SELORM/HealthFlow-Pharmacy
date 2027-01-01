@@ -281,8 +281,8 @@ const NhisScanAttach = () => {
                   <label htmlFor="scan-ccc">CCC written on the scan</label>
                   <div className="scan-attach-search-row">
                     <input
-                      id="scan-ccc" ref={cccRef} value={ccc} inputMode="numeric" autoComplete="off" autoFocus
-                      onChange={(event) => { setCcc(event.target.value); setMatches(null); setSelectedId(''); setChecked(false) }}
+                      id="scan-ccc" ref={cccRef} value={ccc} inputMode="numeric" maxLength={5} autoComplete="off" autoFocus
+                      onChange={(event) => { setCcc(normalizeCcc(event.target.value).slice(0, 5)); setMatches(null); setSelectedId(''); setChecked(false) }}
                       placeholder="e.g. 45756"
                     />
                     <button type="submit" className="btn btn-primary" disabled={busy}>Find claim</button>

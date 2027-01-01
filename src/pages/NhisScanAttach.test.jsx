@@ -61,6 +61,16 @@ describe('NhisScanAttach', () => {
     expect(document.querySelector('input[type=file]')).toBeNull()
   })
 
+  it('keeps the CCC box to at most five digits and drops letters', async () => {
+    render(<NhisScanAttach />)
+    choose(makeFile('NOV_0001.pdf'))
+    const box = await screen.findByLabelText(/CCC written on the scan/i)
+    fireEvent.change(box, { target: { value: '5799122222' } })
+    expect(box).toHaveValue('57991')
+    fireEvent.change(box, { target: { value: 'ab12-3 cd45x6' } })
+    expect(box).toHaveValue('12345')
+  })
+
   it('finds the claim by CCC, needs the tick, then attaches and moves to the next scan', async () => {
     render(<NhisScanAttach />)
     choose(makeFile('NOV_0002.pdf'), makeFile('NOV_0001.pdf'))
